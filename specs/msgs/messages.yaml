@@ -1,0 +1,54 @@
+# CRLT message catalog — the family's numbered messages (ao-msgh
+# doctrine: the catalog IS the implementation). Message id:
+# CRLT<NNNN><severity>.
+#   1000-1099  the correlator commands (check rules, correlate)
+#   8000-8099  the shared policy command (ao-clap policy-lib, every family)
+#   8120-8129  the dry run (ao-clap command-spec, every family)
+family: crlt
+
+# EVERY MESSAGE IS PREFIXED BY ITS COMMAND AND SUB-COMMAND (msgh renders
+# `<command> <sub>: ` in front of the text).
+messages:
+  # ── the correlator commands ─────────────────────────────────────────
+  1001:
+    severity: E
+    text: "{path}: the rules do not hold — {reason}"
+  1002:
+    severity: E
+    text: "{path}: the events do not read — {reason}"
+  1003:
+    severity: W
+    text: "{path}: {count} object(s) that are no event ({{id, at, attrs}}) skipped"
+  1004:
+    severity: E
+    text: "--now {value}: not an RFC 3339 time (e.g. 2026-11-25T12:00:00Z)"
+  1005:
+    severity: E
+    text: "{path}: the asset export does not read — {reason}"
+
+  # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
+  # every family) ─────────────────────────────────────────────────
+  8001:
+    severity: E
+    text: "no policy stored for {family} (in {dir}) — `aoex {family} set policy --name <policy> --command <command> …` stores one"
+  8002:
+    severity: E
+    text: "missing needed parameter(s): {flags} — {hint}"
+  8003:
+    severity: W
+    text: "--{flag}: the value {policy_value} of policy {policy} is overridden by {value} (given on the call)"
+  8004:
+    severity: E
+    text: "`policy define` is gone — `set policy` defines a policy: {usage}"
+
+  # ── the dry run (ao-clap command-spec dry_run; block 8120-8129 in
+  # every family) ──────────────────────────────────────────────────
+  8120:
+    severity: I
+    text: "DRY RUN: nothing changed — {command}: {summary}"
+  8121:
+    severity: I
+    text: "DRY RUN: would run {what}"
+  8122:
+    severity: E
+    text: "DRY RUN: the run would be refused — {reason}"

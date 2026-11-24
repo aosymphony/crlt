@@ -1,0 +1,11 @@
+# correlation rules of the examples: the same failure of a family, and every
+# check on an asset with the assets that depend on it
+rules:
+  - name: same-failure
+    match: { severity: [E, W] }
+    key: [msg_id, family]
+    window: 10m
+  - name: asset
+    key: [asset]
+    asset: asset
+    window: 10m

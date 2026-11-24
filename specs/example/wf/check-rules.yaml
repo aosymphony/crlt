@@ -1,0 +1,40 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh crlt example check-rules
+#
+# `aoex crlt check rules`: a correlation rules file read and validated before
+# it is put in force — its rules listed in the order they take events, as
+# text and as JSON. Reading only.
+
+name: check-rules
+kind: atomic
+group: execute
+card: check rules
+description: |-
+  A correlation rules file validated and its rules listed, as text and JSON.
+runner: shell
+variables:
+  RULES: '${FIXTURES}/rules.yaml'  # --rules: the rules file to check
+  WORK: ''                         # the run's scratch (bound by the sandbox)
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+    AO_SESSION_FILE: $CASE_TMP/no-session
+    AO_USERS_FILE: $CASE_TMP/no-accounts.toml
+    AO_ROLES_FILE: $CASE_TMP/no-roles.yaml
+tier: single
+tasks:
+- name: the-rules-listed
+  command: >-
+    set -e; mkdir -p "${WORK}"; aoex crlt check rules --rules "${RULES}" | tee "${WORK}/check.txt";
+    grep -q '2 rule(s), valid' "${WORK}/check.txt"
+- name: as-json
+  depends_on: [the-rules-listed]
+  command: >-
+    set -e; aoex crlt check rules --rules "${RULES}" --json > "${WORK}/check.json"; cat "${WORK}/check.json"; echo;
+    python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["valid"] is True' "${WORK}/check.json"
+edges:
+- from: the-rules-listed
+  to: as-json

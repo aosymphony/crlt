@@ -1,0 +1,47 @@
+# AO example workflow — the example IS this file.
+# Run it with: scripts/aoex.sh crlt example set-policy-get-policy
+#
+# `aoex crlt set policy` / `get policy`: a PARAMETER POLICY is a named set of
+# a command's parameter values. Here `example-rules` of `check rules` (the
+# example rules file), shown with `get policy` and used with `--policy`.
+
+name: set-policy-get-policy
+kind: atomic
+group: govern
+card: set policy
+description: |-
+  A parameter policy of check rules set, shown and used with --policy.
+runner: shell
+variables:
+  COMMAND: 'check rules'              # --command: the command whose parameters the policy holds
+  NAME: 'example-rules'               # --name: the policy's name
+  RULES: '${FIXTURES}/rules.yaml'     # --rules: the parameter the policy stores
+  WORK: ''                            # the run's scratch (bound by the sandbox)
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+    HOME: $CASE_TMP/user
+    AO_SESSION_FILE: $CASE_TMP/no-session
+    AO_USERS_FILE: $CASE_TMP/no-accounts.toml
+    AO_ROLES_FILE: $CASE_TMP/no-roles.yaml
+tier: single
+tasks:
+- name: set-a-policy
+  command: >-
+    set -e; mkdir -p "${WORK}"; aoex crlt set policy --command "${COMMAND}" --name "${NAME}" --rules "${RULES}" --description "the example rules" | tee "${WORK}/set.txt";
+    grep -q 'version 1' "${WORK}/set.txt"
+- name: get-it
+  depends_on: [set-a-policy]
+  command: >-
+    set -e; aoex crlt get policy --command "${COMMAND}" --name "${NAME}" | tee "${WORK}/get.txt"; grep -q -- '--rules' "${WORK}/get.txt"
+- name: use-it
+  depends_on: [get-it]
+  command: >-
+    set -e; aoex crlt check rules --policy "${NAME}" | tee "${WORK}/use.txt"; grep -q '2 rule(s), valid' "${WORK}/use.txt"
+edges:
+- from: set-a-policy
+  to: get-it
+- from: get-it
+  to: use-it

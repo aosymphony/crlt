@@ -1,0 +1,50 @@
+# AO workflow — scenario: check-rules
+#
+# A RULES FILE CHECKED BEFORE IT IS PUT IN FORCE: `check rules` reads a
+# correlation rules file (msgh's format, now crlt's) and lists its rules in
+# the order they take events — as text and as JSON; a file that does not
+# hold (a rule without a key, a name defined twice, a window of nothing, not
+# YAML at all) is refused with CRLT1001E and exit 1, the reason named. No
+# AO_HOME, no AO_DATA is read.
+name: check-rules
+description: |-
+  Scenario: crlt check rules — a valid rules file listed (text and JSON); a rule without a key, a twice-defined name, a zero window and a non-YAML file refused with CRLT1001E, exit 1.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules files and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: a-valid-rules-file-is-listed
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: same-failure\n    match: { severity: [E, W] }\n    key: [msg_id, family]\n    window: 10m\n  - name: asset\n    key: [asset]\n    asset: asset\n    window: 600\n' > "${WORK}/rules.yaml";
+    aoex crlt check rules --rules "${WORK}/rules.yaml" > "${WORK}/check.txt";
+    grep -q '2 rule(s), valid' "${WORK}/check.txt";
+    grep -Eq '^  same-failure +key \[msg_id, family\]  window 10m  match severity$' "${WORK}/check.txt";
+    grep -Eq '^  asset +key \[asset\]  window 10m  asset asset$' "${WORK}/check.txt";
+    aoex crlt check rules --rules "${WORK}/rules.yaml" --json > "${WORK}/check.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["valid"] is True, v;
+    assert [r["name"] for r in v["rules"]]==["same-failure", "asset"], v; assert v["rules"][1]["window"]=="10m" and v["rules"][1]["asset"]=="asset", v' "${WORK}/check.json"
+- name: a-bad-rules-file-is-refused
+  depends_on: [a-valid-rules-file-is-listed]
+  command: >-
+    set -e;
+    printf 'rules:\n  - name: a\n    key: []\n    window: 1m\n' > "${WORK}/nokey.yaml";
+    printf 'rules:\n  - name: a\n    key: [x]\n    window: 1m\n  - name: a\n    key: [y]\n    window: 1m\n' > "${WORK}/twice.yaml";
+    printf 'rules:\n  - name: a\n    key: [x]\n    window: 0s\n' > "${WORK}/zero.yaml";
+    printf '{"id": "e1", "at": "2026-11-25T10:00:00Z"}\n{"id": "e2", "at": "2026-11-25T10:01:00Z"}\n' > "${WORK}/not-rules.jsonl";
+    for f in nokey:'has no key' twice:'defined twice' zero:'bad window' not-rules:'the rules do not hold'; do
+      n="${f%%:*}"; why="${f#*:}"; ext=yaml; test "$n" = not-rules && ext=jsonl;
+      rc=0; aoex crlt check rules --rules "${WORK}/$n.$ext" 2> "${WORK}/$n.err" > /dev/null || rc=$?;
+      test "$rc" -eq 1 || { echo "$n: exit $rc"; exit 1; };
+      grep -q "^CRLT1001E ${WORK}/$n.$ext: the rules do not hold" "${WORK}/$n.err"; grep -q "$why" "${WORK}/$n.err";
+    done
+edges:
+- from: a-valid-rules-file-is-listed
+  to: a-bad-rules-file-is-refused

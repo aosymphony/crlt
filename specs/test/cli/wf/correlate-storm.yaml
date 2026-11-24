@@ -1,0 +1,75 @@
+# AO workflow — scenario: correlate-storm
+#
+# A STORM BECOMES ONE EVENT: forty failures of the same message of the same
+# family, one every thirty seconds, fold into ONE correlated event under the
+# rule that keys on message and family — its count forty, its first and last
+# seen the storm's ends; an event no rule takes passes through as its own
+# (rule `unmatched`, closed). With `--now` an hour later every window has
+# passed and the correlated event is closed. Objects that are no event are
+# skipped and said (CRLT1003W); a missing event file is refused (CRLT1002E,
+# exit 2), a bad `--now` too (CRLT1004E, exit 2). Nothing is written.
+name: correlate-storm
+description: |-
+  Scenario: crlt correlate — a storm of forty failures folded into one correlated event (count 40), an unmatched event passed through, --now closing the window, skipped objects said, a missing file and a bad --now refused.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, the events and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: a-storm-and-its-rules
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: same-failure\n    match: { severity: E }\n    key: [msg_id, family]\n    window: 5m\n' > "${WORK}/rules.yaml";
+    python3 -c 'import json,datetime as d; t=d.datetime(2026,11,25,10,0,tzinfo=d.timezone.utc);
+    rows=[{"id":"pack-%02d" % i,"at":(t+d.timedelta(seconds=30*i)).isoformat().replace("+00:00","Z"),"attrs":{"msg_id":"PKMG1042E","family":"pkmg","severity":"E"}} for i in range(40)];
+    rows.append({"id":"info-1","at":"2026-11-25T10:05:00Z","attrs":{"msg_id":"PKMG0001I","family":"pkmg","severity":"I"}});
+    rows.append({"not":"an event"});
+    print("\n".join(json.dumps(r) for r in rows))' > "${WORK}/storm.jsonl"
+- name: the-storm-folds-into-one-event
+  depends_on: [a-storm-and-its-rules]
+  command: >-
+    set -e;
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --json > "${WORK}/out.json" 2> "${WORK}/out.err";
+    grep -q '^CRLT1003W .*storm.jsonl: 1 object(s) that are no event' "${WORK}/out.err";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["correlated"];
+    assert v["events"]==41 and v["skipped"]==1, v;
+    s=[x for x in c if x["rule"]=="same-failure"]; u=[x for x in c if x["rule"]=="unmatched"];
+    assert len(s)==1 and len(u)==1 and len(c)==2, c; s=s[0];
+    assert s["count"]==40 and s["members"][0]=="pack-00" and s["members"][-1]=="pack-39", s;
+    assert s["first_seen"]=="2026-11-25T10:00:00Z" and s["last_seen"]=="2026-11-25T10:19:30Z", s;
+    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKMG1042E","family":"pkmg"}, s;
+    assert s["id"]=="same-failure:pkmg/PKMG1042E@20261125T100000Z", s["id"];
+    assert u[0]["members"]==["info-1"] and u[0]["state"]=="closed", u' "${WORK}/out.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" > "${WORK}/out.txt" 2>/dev/null;
+    grep -q '^41 event(s) → 2 correlated event(s) (1 skipped)$' "${WORK}/out.txt";
+    grep -q 'same-failure:pkmg/PKMG1042E@20261125T100000Z  open  count 40' "${WORK}/out.txt"
+- name: now-closes-the-window
+  depends_on: [the-storm-folds-into-one-event]
+  command: >-
+    set -e;
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --now 2026-11-25T11:00:00Z --json 2>/dev/null > "${WORK}/later.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert all(x["state"]=="closed" for x in c), c' "${WORK}/later.json";
+    cat "${WORK}/storm.jsonl" | aoex crlt correlate --rules "${WORK}/rules.yaml" --input - --json 2>/dev/null | cmp - "${WORK}/out.json"
+- name: a-missing-file-and-a-bad-now-are-refused
+  depends_on: [now-closes-the-window]
+  command: >-
+    set -e;
+    rc=0; aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/no-such.jsonl" 2> "${WORK}/missing.err" || rc=$?;
+    test "$rc" -eq 2; grep -q '^CRLT1002E .*no-such.jsonl: the events do not read' "${WORK}/missing.err";
+    rc=0; aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --now yesterday 2> "${WORK}/now.err" || rc=$?;
+    test "$rc" -eq 2; grep -q '^CRLT1004E --now yesterday: not an RFC 3339 time' "${WORK}/now.err";
+    rc=0; aoex crlt correlate --rules "${WORK}/storm.jsonl" --input "${WORK}/storm.jsonl" 2> "${WORK}/rules.err" || rc=$?;
+    test "$rc" -eq 1; grep -q '^CRLT1001E ' "${WORK}/rules.err"
+edges:
+- from: a-storm-and-its-rules
+  to: the-storm-folds-into-one-event
+- from: the-storm-folds-into-one-event
+  to: now-closes-the-window
+- from: now-closes-the-window
+  to: a-missing-file-and-a-bad-now-are-refused

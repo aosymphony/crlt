@@ -1,0 +1,7 @@
+{"id": "PKMG1042E@2026-11-25T10:00:00Z", "at": "2026-11-25T10:00:00Z", "attrs": {"msg_id": "PKMG1042E", "family": "pkmg", "severity": "E"}}
+{"id": "PKMG1042E@2026-11-25T10:03:00Z", "at": "2026-11-25T10:03:00Z", "attrs": {"msg_id": "PKMG1042E", "family": "pkmg", "severity": "E"}}
+{"id": "PKMG1042E@2026-11-25T10:07:00Z", "at": "2026-11-25T10:07:00Z", "attrs": {"msg_id": "PKMG1042E", "family": "pkmg", "severity": "E"}}
+{"id": "ping@sw1", "at": "2026-11-25T10:01:00Z", "attrs": {"asset": "sw1", "check": "ping"}}
+{"id": "http@web1", "at": "2026-11-25T10:02:00Z", "attrs": {"asset": "web1", "check": "http"}}
+{"id": "sql@db1", "at": "2026-11-25T10:04:00Z", "attrs": {"asset": "db1", "check": "sql"}}
+{"id": "PKMG0001I@2026-11-25T10:05:00Z", "at": "2026-11-25T10:05:00Z", "attrs": {"msg_id": "PKMG0001I", "family": "pkmg", "severity": "I"}}

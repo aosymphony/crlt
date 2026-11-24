@@ -1,0 +1,31 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-crlt 1  "aoex-crlt 1.0.0" 
+.SH NAME
+aoex\-crlt \- The correlator: rules fold many events into one correlated event — the same key within a sliding window, and, for a rule that names the asset, the events of assets that depend on a failed asset under that one (root and symptoms). `check rules` validates a rules file; `correlate` folds an event file offline — a dry run of a rule change
+.SH SYNOPSIS
+\fBaoex crlt\fR [\fB\-h\fR|\fB\-\-help\fR] [\fB\-V\fR|\fB\-\-version\fR] <\fIsubcommands\fR>
+.SH DESCRIPTION
+The correlator: rules fold many events into one correlated event — the same key within a sliding window, and, for a rule that names the asset, the events of assets that depend on a failed asset under that one (root and symptoms). `check rules` validates a rules file; `correlate` folds an event file offline — a dry run of a rule change
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help
+.TP
+\fB\-V\fR, \fB\-\-version\fR
+Print version
+.SH SUBCOMMANDS
+.TP
+aoex\-crlt\-check(1)
+Check: rules (a correlation rules file: read and validated)
+.TP
+aoex\-crlt\-correlate(1)
+Fold an event file into correlated events, offline
+.TP
+aoex\-crlt\-set(1)
+Set a parameter policy (`set policy`)
+.TP
+aoex\-crlt\-get(1)
+Show the stored parameter policies (`get policy`)
+.SH VERSION
+v1.0.0

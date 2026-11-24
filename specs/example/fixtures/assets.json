@@ -1,0 +1,5 @@
+[
+  {"identity": "sw1", "kind": "switch", "depends_on": []},
+  {"identity": "web1", "kind": "server", "depends_on": ["sw1"]},
+  {"identity": "db1", "kind": "server", "depends_on": ["web1"]}
+]

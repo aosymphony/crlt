@@ -1,0 +1,66 @@
+# AO workflow — scenario: correlate-root-symptom
+#
+# ROOT AND SYMPTOMS OVER THE ASSET TOPOLOGY: a switch fails, then the web
+# server behind it and the database behind the web server. With the asset
+# export's `depends_on` edges (`--assets`), the rule that names the asset
+# folds the two dependent failures under the switch — ONE correlated event,
+# root sw1, symptoms web1 and db1. When the root's event arrives LATE (the
+# dependents first), the dependents' open events are merged into it (closed,
+# `merged_into` naming the event they went into — db1's into web1's, web1's
+# into sw1's). Without the topology the same events stay three.
+name: correlate-root-symptom
+description: |-
+  Scenario: crlt correlate --assets — a switch, a web server and a database behind it fold under the switch (root sw1, symptoms web1, db1); a late root absorbs its symptoms (merged_into); without the topology they stay three.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, events, assets and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: an-estate-of-three-assets
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: asset\n    key: [asset]\n    asset: asset\n    window: 10m\n' > "${WORK}/rules.yaml";
+    printf '[{"identity": "sw1", "kind": "switch", "depends_on": []},\n {"identity": "web1", "kind": "server", "depends_on": ["sw1"]},\n {"identity": "db1", "kind": "server", "depends_on": ["web1"]}]\n' > "${WORK}/assets.json";
+    printf '[{"id": "ping@sw1", "at": "2026-11-25T10:00:00Z", "attrs": {"asset": "sw1"}},\n {"id": "http@web1", "at": "2026-11-25T10:01:00Z", "attrs": {"asset": "web1"}},\n {"id": "sql@db1", "at": "2026-11-25T10:02:00Z", "attrs": {"asset": "db1"}}]\n' > "${WORK}/root-first.json";
+    printf '[{"id": "sql@db1", "at": "2026-11-25T10:00:00Z", "attrs": {"asset": "db1"}},\n {"id": "http@web1", "at": "2026-11-25T10:01:00Z", "attrs": {"asset": "web1"}},\n {"id": "ping@sw1", "at": "2026-11-25T10:02:00Z", "attrs": {"asset": "sw1"}}]\n' > "${WORK}/root-late.json"
+- name: symptoms-fold-under-their-root
+  depends_on: [an-estate-of-three-assets]
+  command: >-
+    set -e;
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --assets "${WORK}/assets.json" --json > "${WORK}/first.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert len(c)==1, c; c=c[0];
+    assert c["root"]=="sw1" and c["symptoms"]==["web1", "db1"] and c["count"]==3, c;
+    assert c["members"]==["ping@sw1", "http@web1", "sql@db1"] and c["id"]=="asset:sw1@20261125T100000Z", c' "${WORK}/first.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --assets "${WORK}/assets.json" > "${WORK}/first.txt";
+    grep -q '^3 event(s) → 1 correlated event(s)$' "${WORK}/first.txt"; grep -q 'root sw1  symptoms web1, db1$' "${WORK}/first.txt"
+- name: a-late-root-absorbs-its-symptoms
+  depends_on: [symptoms-fold-under-their-root]
+  command: >-
+    set -e;
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-late.json" --assets "${WORK}/assets.json" --json > "${WORK}/late.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; live=[x for x in c if not x.get("merged_into")];
+    merged=[x for x in c if x.get("merged_into")];
+    assert len(live)==1 and live[0]["root"]=="sw1" and live[0]["count"]==3 and set(live[0]["symptoms"])=={"web1", "db1"}, c;
+    by={x["id"]: x for x in c}; end=lambda x: end(by[x["merged_into"]]) if x.get("merged_into") else x["id"];
+    assert len(merged)==2 and all(x["state"]=="closed" and end(x)==live[0]["id"] for x in merged), c' "${WORK}/late.json"
+- name: without-the-topology-they-stay-three
+  depends_on: [a-late-root-absorbs-its-symptoms]
+  command: >-
+    set -e;
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --json > "${WORK}/flat.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert len(c)==3 and not any(x.get("root") for x in c), c' "${WORK}/flat.json";
+    rc=0; aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --assets "${WORK}/rules.yaml" 2> "${WORK}/assets.err" || rc=$?;
+    test "$rc" -eq 2; grep -q '^CRLT1005E .*rules.yaml: the asset export does not read' "${WORK}/assets.err"
+edges:
+- from: an-estate-of-three-assets
+  to: symptoms-fold-under-their-root
+- from: symptoms-fold-under-their-root
+  to: a-late-root-absorbs-its-symptoms
+- from: a-late-root-absorbs-its-symptoms
+  to: without-the-topology-they-stay-three

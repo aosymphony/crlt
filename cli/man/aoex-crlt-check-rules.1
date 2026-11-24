@@ -1,0 +1,25 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-crlt-check-rules 1  "aoex-crlt-check-rules " 
+.SH NAME
+aoex\-crlt\-check\-rules \- Read and validate a correlation rules file
+.SH SYNOPSIS
+\fBaoex\-crlt\-check\-rules\fR <\fB\-\-rules\fR> [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Read and validate a correlation rules file.
+.PP
+Every rule named (unique, not `unmatched`), keyed (a key or an asset) and with a positive window; the rules listed in the order they take events. Exit 1 when the file does not hold.
+.SH OPTIONS
+.TP
+\fB\-\-rules\fR \fI<RULES>\fR
+The correlation rules file (`{rules: [{name, match, key, window, asset}]}`)
+.TP
+\fB\-\-json\fR
+JSON instead of text
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex crlt check rules \-\-rules $AO_HOME/config/moni/correlation.yaml
+  aoex crlt check rules \-\-rules rules.yaml \-\-json
