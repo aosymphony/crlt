@@ -142,6 +142,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "cfgs-lib"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.0.96#8a8329f587a3e4eb0b647b838dcc6305f36c500f"
 dependencies = [
  "serde",
  "serde_json",
@@ -232,6 +233,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 [[package]]
 name = "command-spec"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.0.96#ac0b29174636bfc59c2e416930d24a9204c9feff"
 dependencies = [
  "anyhow",
  "base64",
@@ -480,9 +482,9 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.0.96#2ce4bc344af16403e217fd929edfa0feddbe60dc"
 dependencies = [
  "chrono",
- "crlt-lib",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -537,6 +539,7 @@ checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 [[package]]
 name = "policy-lib"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.0.96#ac0b29174636bfc59c2e416930d24a9204c9feff"
 dependencies = [
  "anyhow",
  "chrono",
@@ -560,6 +563,7 @@ dependencies = [
 [[package]]
 name = "prvd-manifest"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/prvd.git?tag=v1.0.96#254af809338e0c31c1d208e5d8fb005626611a66"
 dependencies = [
  "serde",
  "serde_json",
@@ -997,6 +1001,7 @@ dependencies = [
 [[package]]
 name = "workflow-spec"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.0.96#a91ddad24a977fd03ca4cb699196dc04e59efbfe"
 dependencies = [
  "indexmap",
  "regex",
@@ -1008,6 +1013,7 @@ dependencies = [
 [[package]]
 name = "workload-spec"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.0.96#ab7b73a5748359a1bb26ab8873bc1cdb9c7f9908"
 dependencies = [
  "serde",
 ]
@@ -1015,6 +1021,7 @@ dependencies = [
 [[package]]
 name = "workload-worklist"
 version = "1.0.0"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.0.96#ab7b73a5748359a1bb26ab8873bc1cdb9c7f9908"
 dependencies = [
  "serde",
  "serde_json",
