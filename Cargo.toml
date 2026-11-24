@@ -1,0 +1,26 @@
+# Workspace of the family `crlt` — THE CORRELATOR of the AO fleet: rules
+# fold many events into one correlated event (key, sliding window, optional
+# root/symptom over the asset topology). It came from msgh unchanged
+# (`msgh_lib::correlate`, with its tests); msgh re-exports it for one
+# release, so moni, obsv, prbl, wfen and ao-clap did not change.
+#
+# lib  (crlt-lib)   the correlator: RuleSet, Rule, Event, Correlated,
+#                   Topology, correlate / correlate_with, the incremental
+#                   Correlator (push, tick)
+# cli  (aoex-crlt)  `aoex crlt check rules | correlate` — a rules file
+#                   checked, an event file folded offline (a dry run of a
+#                   rule change)
+#
+# Cross-repo deps resolve via git tags; local co-dev overrides live in the
+# gitignored .cargo/config.toml [patch] blocks.
+[workspace]
+resolver = "2"
+members = ["lib", "cli"]
+
+[workspace.package]
+version      = "1.0.0"
+edition      = "2021"
+rust-version = "1.94.1"
+license      = "MPL-2.0"
+authors      = ["AOmation GmbH <info@aomation.de>"]
+readme       = "README.md"
