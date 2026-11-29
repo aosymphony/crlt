@@ -142,12 +142,12 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "cfgs-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.1.31#2416b35cc3b0c0ff38a51ff6d36a3f7ea7629ba3"
+source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.1.32#d162677f699112d54ea815ee9e9cfa0758938f80"
 dependencies = [
+ "fndn-prim",
  "serde",
  "serde_json",
  "serde_yaml",
- "sha2",
 ]
 
 [[package]]
@@ -233,13 +233,14 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 [[package]]
 name = "command-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.31#215efe724e6b65a2b75c929441b9e6e9027a9b72"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.32#579e3e3bbf59d592970e8ac5e861b5b6a882ef3d"
 dependencies = [
  "anyhow",
  "base64",
  "cfgs-lib",
  "chrono",
  "clap",
+ "fndn-prim",
  "hmac",
  "indexmap",
  "libc",
@@ -284,7 +285,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.31#fe85b8d1549247f19bfcb00e253aba097f5737c8"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.32#8f98ace55e278049ac80e46c548a313b49df5ba4"
 dependencies = [
  "chrono",
  "serde",
@@ -340,6 +341,15 @@ name = "find-msvc-tools"
 version = "0.1.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
+
+[[package]]
+name = "fndn-prim"
+version = "1.0.0"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.32#867e4197ccce70d58f6cd0c3dc7a959e0a8a5844"
+dependencies = [
+ "libc",
+ "sha2",
+]
 
 [[package]]
 name = "futures-core"
@@ -493,10 +503,10 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.31#3859e414939e45e1b22ce6975e2654cdaf3581e2"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.32#dc0a71c214f60a89f4c0eff39ab8329257a6f771"
 dependencies = [
  "chrono",
- "crlt-lib 1.0.0 (git+https://github.com/aosymphony/crlt.git?tag=v1.1.31)",
+ "crlt-lib 1.0.0 (git+https://github.com/aosymphony/crlt.git?tag=v1.1.32)",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -551,7 +561,7 @@ checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 [[package]]
 name = "policy-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.31#215efe724e6b65a2b75c929441b9e6e9027a9b72"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.32#579e3e3bbf59d592970e8ac5e861b5b6a882ef3d"
 dependencies = [
  "anyhow",
  "chrono",
@@ -575,7 +585,7 @@ dependencies = [
 [[package]]
 name = "prvd-manifest"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.31#3729f1a04917134c9f34f96edd5769fe8644ea29"
+source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.32#04158ee384c294066f8df1a166c75bf0f7349eae"
 dependencies = [
  "serde",
  "serde_json",
@@ -1013,7 +1023,7 @@ dependencies = [
 [[package]]
 name = "workflow-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.1.31#ce6e26aab0777b23f83bb83e647fd741a62840b5"
+source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.1.32#b78af0c0439b82a8bf87ab60263fb3f43b5e6ae9"
 dependencies = [
  "indexmap",
  "regex",
@@ -1025,7 +1035,7 @@ dependencies = [
 [[package]]
 name = "workload-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.31#c271957e63fa627276fc1f91a4c07d0a04ab7e02"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.32#c271957e63fa627276fc1f91a4c07d0a04ab7e02"
 dependencies = [
  "serde",
 ]
@@ -1033,7 +1043,7 @@ dependencies = [
 [[package]]
 name = "workload-worklist"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.31#c271957e63fa627276fc1f91a4c07d0a04ab7e02"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.32#c271957e63fa627276fc1f91a4c07d0a04ab7e02"
 dependencies = [
  "serde",
  "serde_json",
