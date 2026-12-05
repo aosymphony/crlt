@@ -143,7 +143,7 @@ checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
 [[package]]
 name = "cfgs-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.1.45#915b77bec2bc976f8e685caf438bbe0049f68fe8"
+source = "git+https://github.com/aosymphony/cfgs.git?tag=v1.1.46#d7f1e91b3751c8e84f194b5ebfd685ca0ffee577"
 dependencies = [
  "fndn-prim",
  "serde",
@@ -234,7 +234,7 @@ checksum = "1d07550c9036bf2ae0c684c4297d503f838287c83c53686d05370d0e139ae570"
 [[package]]
 name = "command-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.45#4c0fa3d3125c6a67b3e850946a2d10e3688759cb"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.46#e0c528ee466a110e4ed26cc27462514f837a7081"
 dependencies = [
  "anyhow",
  "base64",
@@ -286,7 +286,7 @@ dependencies = [
 [[package]]
 name = "crlt-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.45#7bc485f43784d57e8294db1a0f17771adcbca897"
+source = "git+https://github.com/aosymphony/crlt.git?tag=v1.1.46#03624470d0d964d7526c362d089c83f5a718b0c0"
 dependencies = [
  "chrono",
  "serde",
@@ -346,10 +346,11 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 [[package]]
 name = "fndn-prim"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.45#ab896b5e95b66a38fd51c780af3a79c5306bed99"
+source = "git+https://github.com/aosymphony/fndn.git?tag=v1.1.46#521f06b910324cfa9eefdf0691d7d05efc6664fa"
 dependencies = [
  "libc",
  "serde",
+ "serde_json",
  "serde_yaml",
  "sha2",
 ]
@@ -506,10 +507,10 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 [[package]]
 name = "msgh-lib"
 version = "0.1.0"
-source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.45#c4bf2fb8aba7a032de01d9baea7d508c15f87a66"
+source = "git+https://github.com/aosymphony/msgh.git?tag=v1.1.46#5c8de5e73143b34a8e44fa9282bd5268697ace49"
 dependencies = [
  "chrono",
- "crlt-lib 1.0.0 (git+https://github.com/aosymphony/crlt.git?tag=v1.1.45)",
+ "crlt-lib 1.0.0 (git+https://github.com/aosymphony/crlt.git?tag=v1.1.46)",
  "fndn-prim",
  "serde",
  "serde_json",
@@ -565,7 +566,7 @@ checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 [[package]]
 name = "policy-lib"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.45#4c0fa3d3125c6a67b3e850946a2d10e3688759cb"
+source = "git+https://github.com/aosymphony/clap.git?tag=v1.1.46#e0c528ee466a110e4ed26cc27462514f837a7081"
 dependencies = [
  "anyhow",
  "chrono",
@@ -590,8 +591,9 @@ dependencies = [
 [[package]]
 name = "prvd-manifest"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.45#e0cbf587d3d6347bc6e1bc732b4bb744fcd4ad7f"
+source = "git+https://github.com/aosymphony/prvd.git?tag=v1.1.46#6711184f89c1f1276e164ab27b057b3c8efe6399"
 dependencies = [
+ "fndn-prim",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -1028,7 +1030,7 @@ dependencies = [
 [[package]]
 name = "workflow-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.1.45#df1e8c15bcc7e8fdc3fc1ea18014e7c342ff994d"
+source = "git+https://github.com/aosymphony/wfsp.git?tag=v1.1.46#655e88b77ab254f316acf2dcc105870796e11be2"
 dependencies = [
  "fndn-prim",
  "indexmap",
@@ -1041,7 +1043,7 @@ dependencies = [
 [[package]]
 name = "workload-spec"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.45#dfa840796c75791971cf3bb10a0a258afbb30b6e"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.46#eb8b9fd014c80a7f84b5ad116267f5c7411dd0d4"
 dependencies = [
  "fndn-prim",
  "serde",
@@ -1050,9 +1052,10 @@ dependencies = [
 [[package]]
 name = "workload-worklist"
 version = "1.0.0"
-source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.45#dfa840796c75791971cf3bb10a0a258afbb30b6e"
+source = "git+https://github.com/aosymphony/wlsp.git?tag=v1.1.46#eb8b9fd014c80a7f84b5ad116267f5c7411dd0d4"
 dependencies = [
  "fndn-prim",
+ "libc",
  "serde",
  "serde_json",
  "workload-spec",
