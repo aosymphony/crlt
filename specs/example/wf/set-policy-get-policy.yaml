@@ -30,16 +30,16 @@ tier: single
 tasks:
 - name: set-a-policy
   command: >-
-    set -e; mkdir -p "${WORK}"; aoex crlt set policy --command "${COMMAND}" --name "${NAME}" --rules "${RULES}" --description "the example rules" | tee "${WORK}/set.txt";
-    grep -q 'version 1' "${WORK}/set.txt"
+    set -e; aoex util create directory --directory "${WORK}"; aoex crlt set policy --command "${COMMAND}" --name "${NAME}" --rules "${RULES}" --description "the example rules" > "${WORK}/set.txt" && aoex util show file --file "${WORK}/set.txt";
+    aoex util check text --file "${WORK}/set.txt" --contains 'version 1'
 - name: get-it
   depends_on: [set-a-policy]
   command: >-
-    set -e; aoex crlt get policy --command "${COMMAND}" --name "${NAME}" | tee "${WORK}/get.txt"; grep -q -- '--rules' "${WORK}/get.txt"
+    set -e; aoex crlt get policy --command "${COMMAND}" --name "${NAME}" > "${WORK}/get.txt" && aoex util show file --file "${WORK}/get.txt"; aoex util check text --file "${WORK}/get.txt" --contains '--rules'
 - name: use-it
   depends_on: [get-it]
   command: >-
-    set -e; aoex crlt check rules --policy "${NAME}" | tee "${WORK}/use.txt"; grep -q '2 rule(s), valid' "${WORK}/use.txt"
+    set -e; aoex crlt check rules --policy "${NAME}" > "${WORK}/use.txt" && aoex util show file --file "${WORK}/use.txt"; aoex util check text --file "${WORK}/use.txt" --contains '2 rule(s), valid'
 edges:
 - from: set-a-policy
   to: get-it

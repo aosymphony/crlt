@@ -34,8 +34,8 @@ tier: single
 tasks:
 - name: fold-the-events
   command: >-
-    set -e; mkdir -p "${WORK}"; aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" | tee "${WORK}/out.txt";
-    grep -q '^7 event(s) → 3 correlated event(s)$' "${WORK}/out.txt"; grep -q 'root sw1  symptoms web1, db1' "${WORK}/out.txt"
+    set -e; aoex util create directory --directory "${WORK}"; aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" > "${WORK}/out.txt" && aoex util show file --file "${WORK}/out.txt";
+    grep -q '^7 event(s) → 3 correlated event(s)$' "${WORK}/out.txt"; aoex util check text --file "${WORK}/out.txt" --contains 'root sw1  symptoms web1, db1'
 - name: later-every-window-closed
   depends_on: [fold-the-events]
   command: >-

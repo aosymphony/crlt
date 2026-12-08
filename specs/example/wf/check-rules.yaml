@@ -28,12 +28,12 @@ tier: single
 tasks:
 - name: the-rules-listed
   command: >-
-    set -e; mkdir -p "${WORK}"; aoex crlt check rules --rules "${RULES}" | tee "${WORK}/check.txt";
-    grep -q '2 rule(s), valid' "${WORK}/check.txt"
+    set -e; aoex util create directory --directory "${WORK}"; aoex crlt check rules --rules "${RULES}" > "${WORK}/check.txt" && aoex util show file --file "${WORK}/check.txt";
+    aoex util check text --file "${WORK}/check.txt" --contains '2 rule(s), valid'
 - name: as-json
   depends_on: [the-rules-listed]
   command: >-
-    set -e; aoex crlt check rules --rules "${RULES}" --json > "${WORK}/check.json"; cat "${WORK}/check.json"; echo;
+    set -e; aoex crlt check rules --rules "${RULES}" --json > "${WORK}/check.json"; aoex util show file --file "${WORK}/check.json"; echo;
     python3 -c 'import json,sys; assert json.load(open(sys.argv[1]))["valid"] is True' "${WORK}/check.json"
 edges:
 - from: the-rules-listed
