@@ -35,7 +35,7 @@ tasks:
 - name: get-it
   depends_on: [set-a-policy]
   command: >-
-    set -e; aoex crlt get policy --command "${COMMAND}" --name "${NAME}" > "${WORK}/get.txt" && aoex util show file --file "${WORK}/get.txt"; aoex util check text --file "${WORK}/get.txt" --contains '--rules'
+    set -e; aoex crlt get policy --command "${COMMAND}" --name "${NAME}" > "${WORK}/get.txt" && aoex util show file --file "${WORK}/get.txt"; aoex util check text --file "${WORK}/get.txt" --contains='--rules'
 - name: use-it
   depends_on: [get-it]
   command: >-
