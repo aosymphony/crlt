@@ -9,9 +9,9 @@ What ships under `specs/example`: one runnable workflow per example (`wf/`) and 
 ## Run them
 
 ```sh
-scripts/aoex.sh crlt example --list        # the examples by name
-scripts/aoex.sh crlt example all           # every example, as a smoke test
-scripts/aoex.sh crlt example correlate
+aoex sdlc run example --family crlt --list true        # the examples by name
+aoex sdlc run example --family crlt           # every example, as a smoke test
+aoex sdlc run example --family crlt --name correlate
 ```
 
 ## The correlator — group `execute`

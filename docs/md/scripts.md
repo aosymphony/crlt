@@ -12,7 +12,7 @@ topic: scripts
 - `scripts/aoex.sh` delegates every verb to the fleet driver: [the entry point](../../../ao/docs/md/scripts.md#the-entry-point).
 
 ```sh
-scripts/aoex.sh crlt test cli          # the shell scenario suite
+aoex sdlc run test --family crlt          # the shell scenario suite
 scripts/aoex.sh crlt generate all      # man pages, the CLI spec, the API docs
 ```
 
