@@ -47,18 +47,13 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `correlate` | unit | `crlt-lib` `the_window_slides_and_closes` | test | the window slides and closes |
 | `correlate` | unit | `crlt-lib` `deterministic_whatever_the_input_order` | test | deterministic whatever the input order |
 | `correlate` | unit | 6 more in `crlt-lib` | test | |
-| `delete policy` | — | — | — | not tested yet |
+| `delete policy` | — | — | — | excluded by the test plan |
 | `get policy` | — | — | — | excluded by the test plan |
 | `set policy` | — | — | — | excluded by the test plan |
 
 ## 3. Not tested yet
 
-A required kind without a test, and the rule that requires it.
-
-| command | missing | required because |
-|---|---|---|
-| `delete policy` | cli | every command |
-| `delete policy` | unit | a spec command of a family with Rust crates |
+Every command has every required kind.
 
 ## 4. Called, the result not checked
 
@@ -68,6 +63,7 @@ None.
 
 | command | reason |
 |---|---|
+| `delete policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 | `get policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 | `set policy` | the router's own commands (ao-clap, the same code in every family) — tested once, by aoex's scenario policy-router |
 
