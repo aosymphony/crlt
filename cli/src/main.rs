@@ -48,7 +48,7 @@ enum Top {
     /// before it. Nothing is written — a dry run of a rule change against
     /// events that already happened. Exit 1 when the rules do not hold, 2
     /// when a file does not read.
-    #[command(after_long_help = "Examples:\n  aoex crlt correlate --rules rules.yaml --input events.jsonl\n  aoex crlt correlate --rules rules.yaml --input events.json --assets assets.json --now 2026-11-25T12:00:00Z --json")]
+    #[command(after_long_help = "Examples:\n  aoex crlt correlate --rules rules.yaml --input events.jsonl\n  aoex crlt correlate --rules rules.yaml --input events.json --assets assets.json --now 2026-11-25T12:00:00Z --output json")]
     Correlate {
         /// The correlation rules file (`{rules: [{name, match, key,
         /// window, asset}]}`).
@@ -67,7 +67,7 @@ enum Top {
         #[arg(long, value_name = "NOW")]
         now: Option<String>,
         /// JSON instead of text.
-        #[arg(long)]
+        #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
         json: bool,
     },
     /// Write the man pages (`aoex-crlt.1`, `aoex-crlt-<verb>.1`).
@@ -91,14 +91,14 @@ enum CheckCmd {
     /// Every rule named (unique, not `unmatched`), keyed (a key or an
     /// asset) and with a positive window; the rules listed in the order
     /// they take events. Exit 1 when the file does not hold.
-    #[command(after_long_help = "Examples:\n  aoex crlt check rules --rules $AO_HOME/config/moni/correlation.yaml\n  aoex crlt check rules --rules rules.yaml --json")]
+    #[command(after_long_help = "Examples:\n  aoex crlt check rules --rules $AO_HOME/config/moni/correlation.yaml\n  aoex crlt check rules --rules rules.yaml --output json")]
     Rules {
         /// The correlation rules file (`{rules: [{name, match, key,
         /// window, asset}]}`).
         #[arg(long, value_name = "RULES")]
         rules: PathBuf,
         /// JSON instead of text.
-        #[arg(long)]
+        #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
         json: bool,
     },
 }
@@ -323,6 +323,12 @@ fn gen_man(out: &Path) -> Result<(), String> {
         Ok(())
     }
     write(&command_spec::clap_bridge::with_policy(Cli::command(), "crlt"), "aoex-crlt", out)
+}
+
+/// `--output text|json` read as "JSON wanted" (the commands that took `--json`).
+fn output_json() -> impl clap::builder::TypedValueParser<Value = bool> {
+    use clap::builder::TypedValueParser as _;
+    clap::builder::PossibleValuesParser::new(["text", "json"]).map(|v| v == "json")
 }
 
 #[cfg(test)]

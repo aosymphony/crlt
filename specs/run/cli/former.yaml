@@ -1,0 +1,8 @@
+# specs/run/cli/former.yaml — the former forms of this family's commands (accepted with a warning until `until`, then refused).
+family: crlt
+until: v1.1.71
+commands: []
+flags:
+  - {old: --json, new: "--output json", until: ""}   # the --json alias stays accepted
+positionals: []
+by-hand: []
