@@ -34,13 +34,15 @@ commands:
             type: path
             value: RULES
             required: true
-          json:
+          output:
             help: |-
               JSON instead of text
-            value: JSON
+            type: enum
+            value: OUTPUT
+            default: text
             possible_values:
-            - 'true'
-            - 'false'
+            - text
+            - json
   correlate:
     about: Fold an event file into correlated events, offline
     about_long: |-
@@ -81,13 +83,15 @@ commands:
           passed before it close; empty = the latest event's time
         type: string
         value: NOW
-      json:
+      output:
         help: |-
           JSON instead of text
-        value: JSON
+        type: enum
+        value: OUTPUT
+        default: text
         possible_values:
-        - 'true'
-        - 'false'
+        - text
+        - json
   delete:
     about: Delete a named policy (`delete policy`)
     compiled: true
@@ -237,7 +241,7 @@ commands:
             about: Read and validate a correlation rules file
             parameters:
             - rules
-            - json
+            - output
           correlate:
             about: Fold an event file into correlated events, offline
             parameters:
@@ -245,4 +249,4 @@ commands:
             - input
             - assets
             - now
-            - json
+            - output

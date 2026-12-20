@@ -4,7 +4,7 @@
 .SH NAME
 aoex\-crlt\-correlate \- Fold an event file into correlated events, offline
 .SH SYNOPSIS
-\fBaoex\-crlt\-correlate\fR <\fB\-\-rules\fR> <\fB\-\-input\fR> [\fB\-\-assets\fR] [\fB\-\-now\fR] [\fB\-\-json\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+\fBaoex\-crlt\-correlate\fR <\fB\-\-rules\fR> <\fB\-\-input\fR> [\fB\-\-assets\fR] [\fB\-\-now\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
 .SH DESCRIPTION
 Fold an event file into correlated events, offline.
 .PP
@@ -23,12 +23,22 @@ The asset\-register export whose `depends_on` edges are the topology (`[{identit
 \fB\-\-now\fR \fI<NOW>\fR
 The clock after the last event (RFC 3339): windows that passed before it close; empty = the latest event\*(Aqs time
 .TP
-\fB\-\-json\fR
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
 JSON instead of text
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
 .TP
 \fB\-h\fR, \fB\-\-help\fR
 Print help (see a summary with \*(Aq\-h\*(Aq)
 .SH EXTRA
 Examples:
   aoex crlt correlate \-\-rules rules.yaml \-\-input events.jsonl
-  aoex crlt correlate \-\-rules rules.yaml \-\-input events.json \-\-assets assets.json \-\-now 2026\-11\-25T12:00:00Z \-\-json
+  aoex crlt correlate \-\-rules rules.yaml \-\-input events.json \-\-assets assets.json \-\-now 2026\-11\-25T12:00:00Z \-\-output json
