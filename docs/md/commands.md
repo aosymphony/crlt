@@ -49,7 +49,7 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 ## check rules
 
 ```sh
-aoex crlt check rules --rules PATH [--json]
+aoex crlt check rules --rules PATH [--output json]
 ```
 
 - Reads a correlation rules file (`{rules: [{name, match, key, window, asset}]}`) and validates it: every rule named, unique and not `unmatched`; every rule keyed (a `key` or an `asset`); every window positive.
@@ -60,7 +60,7 @@ aoex crlt check rules --rules PATH [--json]
 ## correlate
 
 ```sh
-aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--json]
+aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--output json]
 ```
 
 - Folds an event file into correlated events, offline: a dry run of a rule change against events that already happened.

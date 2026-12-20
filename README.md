@@ -19,7 +19,7 @@
 
 ```sh
 aoex crlt check rules --rules $AO_HOME/config/moni/correlation.yaml
-aoex crlt correlate --rules rules.yaml --input events.jsonl --assets assets.json --now 2026-11-25T12:00:00Z --json
+aoex crlt correlate --rules rules.yaml --input events.jsonl --assets assets.json --now 2026-11-25T12:00:00Z --output json
 ```
 
 ```rust

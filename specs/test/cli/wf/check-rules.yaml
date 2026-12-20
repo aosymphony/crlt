@@ -28,7 +28,7 @@ tasks:
     grep -q '2 rule(s), valid' "${WORK}/check.txt";
     grep -Eq '^  same-failure +key \[msg_id, family\]  window 10m  match severity$' "${WORK}/check.txt";
     grep -Eq '^  asset +key \[asset\]  window 10m  asset asset$' "${WORK}/check.txt";
-    aoex crlt check rules --rules "${WORK}/rules.yaml" --json > "${WORK}/check.json";
+    aoex crlt check rules --rules "${WORK}/rules.yaml" --output json > "${WORK}/check.json";
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["valid"] is True, v;
     assert [r["name"] for r in v["rules"]]==["same-failure", "asset"], v; assert v["rules"][1]["window"]=="10m" and v["rules"][1]["asset"]=="asset", v' "${WORK}/check.json"
 - name: a-bad-rules-file-is-refused

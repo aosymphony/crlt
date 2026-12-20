@@ -39,7 +39,7 @@ tasks:
 - name: later-every-window-closed
   depends_on: [fold-the-events]
   command: >-
-    set -e; aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --json > "${WORK}/later.json";
+    set -e; aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --output json > "${WORK}/later.json";
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; print(json.dumps(c, indent=1)[:1500]); assert all(x["state"]=="closed" for x in c)' "${WORK}/later.json"
 edges:
 - from: fold-the-events

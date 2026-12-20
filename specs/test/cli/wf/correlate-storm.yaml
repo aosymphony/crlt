@@ -35,7 +35,7 @@ tasks:
   depends_on: [a-storm-and-its-rules]
   command: >-
     set -e;
-    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --json > "${WORK}/out.json" 2> "${WORK}/out.err";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --output json > "${WORK}/out.json" 2> "${WORK}/out.err";
     grep -q '^CRLT1003W .*storm.jsonl: 1 object(s) that are no event' "${WORK}/out.err";
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["correlated"];
     assert v["events"]==41 and v["skipped"]==1, v;
@@ -53,9 +53,9 @@ tasks:
   depends_on: [the-storm-folds-into-one-event]
   command: >-
     set -e;
-    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --now 2026-11-25T11:00:00Z --json 2>/dev/null > "${WORK}/later.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" --now 2026-11-25T11:00:00Z --output json 2>/dev/null > "${WORK}/later.json";
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert all(x["state"]=="closed" for x in c), c' "${WORK}/later.json";
-    cat "${WORK}/storm.jsonl" | aoex crlt correlate --rules "${WORK}/rules.yaml" --input - --json 2>/dev/null | cmp - "${WORK}/out.json"
+    cat "${WORK}/storm.jsonl" | aoex crlt correlate --rules "${WORK}/rules.yaml" --input - --output json 2>/dev/null | cmp - "${WORK}/out.json"
 - name: a-missing-file-and-a-bad-now-are-refused
   depends_on: [now-closes-the-window]
   command: >-

@@ -33,7 +33,7 @@ tasks:
   depends_on: [an-estate-of-three-assets]
   command: >-
     set -e;
-    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --assets "${WORK}/assets.json" --json > "${WORK}/first.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --assets "${WORK}/assets.json" --output json > "${WORK}/first.json";
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert len(c)==1, c; c=c[0];
     assert c["root"]=="sw1" and c["symptoms"]==["web1", "db1"] and c["count"]==3, c;
     assert c["members"]==["ping@sw1", "http@web1", "sql@db1"] and c["id"]=="asset:sw1@20261125T100000Z", c' "${WORK}/first.json";
@@ -43,7 +43,7 @@ tasks:
   depends_on: [symptoms-fold-under-their-root]
   command: >-
     set -e;
-    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-late.json" --assets "${WORK}/assets.json" --json > "${WORK}/late.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-late.json" --assets "${WORK}/assets.json" --output json > "${WORK}/late.json";
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; live=[x for x in c if not x.get("merged_into")];
     merged=[x for x in c if x.get("merged_into")];
     assert len(live)==1 and live[0]["root"]=="sw1" and live[0]["count"]==3 and set(live[0]["symptoms"])=={"web1", "db1"}, c;
@@ -53,7 +53,7 @@ tasks:
   depends_on: [a-late-root-absorbs-its-symptoms]
   command: >-
     set -e;
-    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --json > "${WORK}/flat.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --output json > "${WORK}/flat.json";
     python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert len(c)==3 and not any(x.get("root") for x in c), c' "${WORK}/flat.json";
     rc=0; aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/root-first.json" --assets "${WORK}/rules.yaml" 2> "${WORK}/assets.err" || rc=$?;
     test "$rc" -eq 2; grep -q '^CRLT1005E .*rules.yaml: the asset export does not read' "${WORK}/assets.err"
