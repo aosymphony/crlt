@@ -3,6 +3,6 @@ family: crlt
 until: v1.1.71
 commands: []
 flags:
-  - {old: --json, new: "--output json", until: ""}   # the --json alias stays accepted
+  - {old: --json, new: "--output json"}   # refused like every old form, the refusal naming --output json
 positionals: []
 by-hand: []
