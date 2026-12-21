@@ -18,11 +18,11 @@ variables:
   INPUT: ''  # The events: a JSON array or JSON lines of `{id, at, attrs}`; `-` = stdin
   ASSETS: ''  # The asset-register export whose `depends_on` edges are the topology (`[{identity, depends_on}]`); empty = no topology
   NOW: ''  # The clock after the last event (RFC 3339): windows that passed before it close; empty = the latest event's time
-  JSON: 'false'  # JSON instead of text — true | false
+  OUTPUT: 'text'  # JSON instead of text — text | json
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none
 tasks:
 - name: correlate
   command: >-
-    aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --json "${JSON}"
+    aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --output "${OUTPUT}"
   constraints: {time: '${TIME_LIMIT}', memory: '${MEMORY_LIMIT}'}

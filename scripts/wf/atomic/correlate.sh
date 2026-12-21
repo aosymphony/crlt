@@ -4,7 +4,7 @@
 # 1 step(s).
 # Required (export as environment variables): RULES, INPUT
 # Optional (--flag, or environment variable): --workflow, --workload,
-# --assets, --now, --json, --time-limit, --memory-limit
+# --assets, --now, --output, --time-limit, --memory-limit
 # Generated from the wfen workflow by ao/gen-wf-scripts.py — edit the yaml.
 
 set -euo pipefail
@@ -16,7 +16,7 @@ WORKFLOW="${WORKFLOW:-wfen}"
 WORKLOAD="${WORKLOAD:-wlen}"
 ASSETS="${ASSETS:-}"
 NOW="${NOW:-}"
-JSON="${JSON:-false}"
+OUTPUT="${OUTPUT:-text}"
 TIME_LIMIT="${TIME_LIMIT:-}"
 MEMORY_LIMIT="${MEMORY_LIMIT:-}"
 
@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
     --workload) WORKLOAD="$2"; shift 2 ;;
     --assets) ASSETS="$2"; shift 2 ;;
     --now) NOW="$2"; shift 2 ;;
-    --json) JSON="$2"; shift 2 ;;
+    --output) OUTPUT="$2"; shift 2 ;;
     --time-limit) TIME_LIMIT="$2"; shift 2 ;;
     --memory-limit) MEMORY_LIMIT="$2"; shift 2 ;;
     -h | --help) grep "^# " "$0" | sed "s/^# //"; exit 0 ;;
@@ -37,6 +37,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: correlate"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --json "${JSON}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex crlt correlate --rules "${RULES}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --output "${OUTPUT}"
 
 log "correlate complete."
