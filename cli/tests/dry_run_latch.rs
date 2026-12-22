@@ -52,7 +52,7 @@ fn both(o: &Output) -> String {
 #[test]
 fn under_the_latch_a_change_is_reported_and_a_read_runs() {
     let t = scratch();
-    for flag in [&[][..], &["--dry-run"], &["--dry-run", "false"], &["--dry-run=false"]] {
+    for flag in [&[][..], &["--dry-run", "true"], &["--dry-run", "false"], &["--dry-run=false"]] {
         // A READ whose verb is no read: it runs — its own answer, no report
         for (call, says) in READS {
             let call: Vec<&str> = call.iter().chain(flag).copied().collect();
