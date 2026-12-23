@@ -42,7 +42,7 @@ tasks:
   depends_on: [no-file-yet]
   command: >-
     set -e;
-    aoex crlt set rule --family moni --name same-failure --rule "${WORK}/same-failure.yaml" --input "${WORK}/day.jsonl" --dry-run --output json > "${WORK}/dry.json";
+    aoex crlt set rule --family moni --name same-failure --rule "${WORK}/same-failure.yaml" --input "${WORK}/day.jsonl" --dry-run true --output json > "${WORK}/dry.json";
     test ! -e "${AO_HOME}/config/moni/correlation.yaml";
     python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["written"] is False and v["action"]=="added" and v["position"]==1, v;
     t=v["trial"]; assert t["events"]==6 and t["before"]["correlated"]==6 and t["after"]["correlated"]==1 and t["after"]["rule"]=={"events":6,"correlated":1}, t' "${WORK}/dry.json";
@@ -71,7 +71,7 @@ tasks:
   depends_on: [refused-and-unchanged]
   command: >-
     set -e;
-    aoex crlt delete rule --family moni --name by-asset --dry-run | grep -q '^DRY RUN: nothing written — .*rule by-asset would be deleted (position 1; 2 → 1 rule(s))';
+    aoex crlt delete rule --family moni --name by-asset --dry-run true | grep -q '^DRY RUN: nothing written — .*rule by-asset would be deleted (position 1; 2 → 1 rule(s))';
     cmp "${WORK}/before.yaml" "${AO_HOME}/config/moni/correlation.yaml";
     aoex crlt delete rule --family moni --name by-asset | grep -q 'rule by-asset deleted';
     aoex crlt list rules --family moni --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); assert [r["name"] for r in v["rules"]]==["same-failure"], v'

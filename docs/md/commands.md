@@ -101,7 +101,7 @@ aoex crlt show rule --family F | --file PATH --name NAME [--output json]
 ## set rule
 
 ```
-aoex crlt set rule --family F | --file PATH --name NAME --rule FILE [--before NAME] [--input FILE [--assets FILE] [--now TS]] [--dry-run] [--output json]
+aoex crlt set rule --family F | --file PATH --name NAME --rule FILE [--before NAME] [--input FILE [--assets FILE] [--now TS]] [--dry-run true] [--output json]
 ```
 
 - `--rule`: the rule as YAML (`{match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}`; a `name` in it must be `--name`), or a rules file holding the rule; `-` reads stdin. A rule that does not read: `CRLT1012E`, exit 2.
@@ -109,7 +109,7 @@ aoex crlt set rule --family F | --file PATH --name NAME --rule FILE [--before NA
 - The whole file as it would be is checked as `check rules` checks it; one that does not hold is refused (`CRLT1001E`, exit 1) and nothing is written.
 - `--input`: the events are first folded with the file as it is and as it would be (as `correlate` folds them) and both statistics are reported: correlated events, compression, reported, and the rule's own events → correlated events.
 - The file is written atomically (a temporary file renamed over it) in its canonical form: comments are not kept (`CRLT1015W` when it had some); its `inhibit`, `enrich` and `changes` stay. A missing file (and its directory) is created.
-- `--dry-run`: everything checked and tried, the report begins `DRY RUN: nothing written —`; the file is not touched.
+- `--dry-run true`: everything checked and tried, the report begins `DRY RUN: nothing written —`; the file is not touched.
 - Text: `<file>: rule <name> added|replaced (position <n>; <before> → <after> rule(s))`, then the trial line.
 - `--json`: `{file, rule, action, position, rules: {before, after}, dry_run, written, trial?: {events, before, after}}`.
 - Exit 0; 1 when the result does not hold (`CRLT1001E`) or the file cannot be written (`CRLT1013E`); 2 when the rule, the events (`CRLT1002E`), `--now` (`CRLT1004E`) or the asset export (`CRLT1005E`) do not read.
@@ -117,7 +117,7 @@ aoex crlt set rule --family F | --file PATH --name NAME --rule FILE [--before NA
 ## delete rule
 
 ```
-aoex crlt delete rule --family F | --file PATH --name NAME [--input FILE [--assets FILE] [--now TS]] [--dry-run] [--output json]
+aoex crlt delete rule --family F | --file PATH --name NAME [--input FILE [--assets FILE] [--now TS]] [--dry-run true] [--output json]
 ```
 
 - Removes the rule; the rest of the file stays (written as `set rule` writes it).

@@ -1,0 +1,69 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-crlt-set-rule 1  "aoex-crlt-set-rule " 
+.SH NAME
+aoex\-crlt\-set\-rule \- Add or replace one rule of a family\*(Aqs correlation rules file
+.SH SYNOPSIS
+\fBaoex\-crlt\-set\-rule\fR [\fB\-\-family\fR] [\fB\-\-file\fR] <\fB\-\-name\fR> <\fB\-\-rule\fR> [\fB\-\-before\fR] [\fB\-\-input\fR] [\fB\-\-assets\fR] [\fB\-\-now\fR] [\fB\-\-dry\-run\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+Add or replace one rule of a family\*(Aqs correlation rules file.
+.PP
+The rule (`\-\-rule`: a YAML map `{match, when, key, window, …}`, or a rules file holding the rule) replaces the rule of its name in place, or is added last, or goes before `\-\-before`. The whole file is checked as `check rules` checks it before anything is written; with `\-\-input` the events are first folded with the file as it is and as it would be, and both statistics reported. The file is written atomically in its canonical form (comments are not kept: CRLT1015W); its inhibitions, enrichment and changes stay. A missing file is created. Exit 0; 1 when the result does not hold (CRLT1001E) or cannot be written (CRLT1013E); 2 when the rule or the events do not read.
+.SH OPTIONS
+.TP
+\fB\-\-family\fR \fI<FAMILY>\fR [default: ]
+The family whose rules file it is: `$AO_HOME/config/<family>/correlation.yaml` (moni, obsv, …); empty when \-\-file names the file
+.TP
+\fB\-\-file\fR \fI<FILE>\fR
+The rules file itself (a family\*(Aqs Results rules: `$AO_HOME/config/<family>/results\-correlation.yaml`); empty = the family\*(Aqs
+.TP
+\fB\-\-name\fR \fI<NAME>\fR
+The rule\*(Aqs name (a name in \-\-rule must be the same)
+.TP
+\fB\-\-rule\fR \fI<RULE>\fR
+The rule as YAML (`{match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}`), or a rules file holding it; `\-` = stdin
+.TP
+\fB\-\-before\fR \fI<BEFORE>\fR [default: ]
+Put the rule before this one (it takes events first); empty = in place when it exists, else last
+.TP
+\fB\-\-input\fR \fI<INPUT>\fR
+Events to fold with the file as it is and as it would be (a JSON array or JSON lines of `{id, at, attrs}`; `\-` = stdin): the two statistics are reported side by side; empty = no trial
+.TP
+\fB\-\-assets\fR \fI<ASSETS>\fR
+The asset\-register export for the trial (`[{identity, depends_on, labels, …}]`); empty = no topology
+.TP
+\fB\-\-now\fR \fI<NOW>\fR
+The trial\*(Aqs clock after the last event (RFC 3339); empty = the latest event\*(Aqs time
+.TP
+\fB\-\-dry\-run\fR [\fI<DRY_RUN>\fR] [default: false]
+true = check the file as it would be, try it on \-\-input and report; nothing written; false (the default) = write it
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+true
+.IP \(bu 2
+false
+.RE
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+JSON instead of text
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex crlt set rule \-\-family moni \-\-name by\-asset \-\-rule by\-asset.yaml \-\-input last\-day.jsonl \-\-dry\-run
+  aoex crlt set rule \-\-family obsv \-\-name same\-alert \-\-rule rule.yaml \-\-before by\-service
