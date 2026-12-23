@@ -7,5 +7,9 @@
 # TIER ∈ single | journey | subcommand, + `-fake` when the scenario runs
 # against a stand-in rather than the real component.
 check-rules             single  wf/check-rules.yaml
+correlate-context       single  wf/correlate-context.yaml
+correlate-lifecycle     single  wf/correlate-lifecycle.yaml
+correlate-match         single  wf/correlate-match.yaml
+correlate-patterns      single  wf/correlate-patterns.yaml
 correlate-root-symptom  single  wf/correlate-root-symptom.yaml
 correlate-storm         single  wf/correlate-storm.yaml

@@ -1,0 +1,60 @@
+# AO workflow — scenario: correlate-patterns
+#
+# COUNT THRESHOLDS AND ABSENCE: a rule with `min_count: 3` holds its
+# correlated event (`held`, not reported) until three events of its key fall
+# into its window — a login failure twice stays held, five times are
+# reported. A rule with `expect` waits for a follow-up: a backup that starts
+# and finishes within 30 minutes is fulfilled and never reported; one whose
+# finish does not come is reported as `missing` once `--now` passes the due
+# time; one that finishes late is closed `resolved`. Nothing is written.
+name: correlate-patterns
+description: |-
+  Scenario: crlt correlate — min_count holds a correlated event until its threshold; expect reports a backup whose finish did not come within 30 minutes (missing), a fulfilled one stays silent, a late finish resolves.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, the events and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: logins-and-backups
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: brute-force\n    match: { msg_id: AUTH0001W }\n    key: [user]\n    window: 5m\n    min_count: 3\n' > "${WORK}/count.yaml";
+    python3 -c 'import json;
+    rows=[{"id":"u1-%d" % i,"at":"2026-11-25T10:0%d:00Z" % i,"attrs":{"msg_id":"AUTH0001W","user":"u1"}} for i in range(2)];
+    rows+=[{"id":"u2-%d" % i,"at":"2026-11-25T10:0%d:00Z" % i,"attrs":{"msg_id":"AUTH0001W","user":"u2"}} for i in range(5)];
+    print("\n".join(json.dumps(r) for r in rows))' > "${WORK}/logins.jsonl";
+    printf 'rules:\n  - name: backup\n    match: { msg_id: BKUP0001I }\n    key: [job]\n    window: 1h\n    expect: { match: { msg_id: BKUP0002I }, within: 30m }\n' > "${WORK}/expect.yaml";
+    printf '{"id": "start-j1", "at": "2026-11-25T01:00:00Z", "attrs": {"msg_id": "BKUP0001I", "job": "j1"}}\n{"id": "done-j1", "at": "2026-11-25T01:20:00Z", "attrs": {"msg_id": "BKUP0002I", "job": "j1"}}\n{"id": "start-j2", "at": "2026-11-25T01:00:00Z", "attrs": {"msg_id": "BKUP0001I", "job": "j2"}}\n{"id": "start-j3", "at": "2026-11-25T01:00:00Z", "attrs": {"msg_id": "BKUP0001I", "job": "j3"}}\n{"id": "done-j3", "at": "2026-11-25T01:45:00Z", "attrs": {"msg_id": "BKUP0002I", "job": "j3"}}\n' > "${WORK}/backups.jsonl"
+- name: below-the-threshold-it-is-held
+  depends_on: [logins-and-backups]
+  command: >-
+    set -e;
+    aoex crlt check rules --rules "${WORK}/count.yaml" | grep -q 'min_count 3$';
+    aoex crlt correlate --rules "${WORK}/count.yaml" --input "${WORK}/logins.jsonl" --output json > "${WORK}/count.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["user"]: x for x in v["correlated"]};
+    assert by["u1"]["held"] is True and by["u1"]["count"]==2, by["u1"]; assert "held" not in by["u2"] and by["u2"]["count"]==5, by["u2"];
+    assert v["stats"]["reported"]==1 and v["stats"]["held"]==1, v["stats"]' "${WORK}/count.json"
+- name: a-missing-follow-up-is-reported
+  depends_on: [below-the-threshold-it-is-held]
+  command: >-
+    set -e;
+    aoex crlt check rules --rules "${WORK}/expect.yaml" | grep -q 'expect msg_id within 30m$';
+    aoex crlt correlate --rules "${WORK}/expect.yaml" --input "${WORK}/backups.jsonl" --now 2026-11-25T01:50:00Z --output json > "${WORK}/expect.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["job"]: x for x in v["correlated"] if x["rule"]=="backup"};
+    assert by["j1"]["closed_by"]=="fulfilled" and by["j1"]["held"] is True, by["j1"];
+    assert by["j2"]["missing"] is True and by["j2"]["state"]=="open" and "held" not in by["j2"], by["j2"];
+    assert by["j3"]["missing"] is True and by["j3"]["closed_by"]=="resolved" and by["j3"]["resolutions"]==["done-j3"], by["j3"];
+    assert v["stats"]["missing"]==2, v["stats"]' "${WORK}/expect.json";
+    grep -v done-j3 "${WORK}/backups.jsonl" | aoex crlt correlate --rules "${WORK}/expect.yaml" --input - --now 2026-11-25T01:10:00Z --output json > "${WORK}/early.json";
+    python3 -c 'import json,sys; c=[x for x in json.load(open(sys.argv[1]))["correlated"] if x["rule"]=="backup"]; assert not any(x.get("missing") for x in c), c' "${WORK}/early.json"
+edges:
+- from: logins-and-backups
+  to: below-the-threshold-it-is-held
+- from: below-the-threshold-it-is-held
+  to: a-missing-follow-up-is-reported
