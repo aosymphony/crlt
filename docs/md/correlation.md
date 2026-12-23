@@ -6,7 +6,7 @@ kind: architecture
 
 Many events that are the same become ONE correlated event.
 
-- It is the one correlator of the fleet: moni groups its problems with it, prbl its occurrences, obsv its alerts and message records (`aoex obsv alert correlate`), the workflow engine its failure notices, the Results view and the failure e-mail read its output.
+- It is the one correlator of the fleet: moni groups its problems with it, prbl its occurrences, obsv its alerts and message records (`aoex obsv correlate alerts`), the workflow engine its failure notices, the Results view and the failure e-mail read its output.
 - It is a library (`crlt-lib`, module `crlt_lib::correlate`), no daemon: pure functions over an event list plus an incremental form for streams.
 - msgh re-exports it as `msgh_lib::correlate` for one release, so its callers build unchanged; new code names `crlt_lib::correlate`.
 - `aoex crlt check rules` checks a rules file, `aoex crlt correlate` folds an event file offline ([`commands.md`](commands.md)).
