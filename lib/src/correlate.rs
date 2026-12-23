@@ -1880,7 +1880,7 @@ rules:
         let a = correlate_with(&e, &set, &topo, now);
         e.reverse();
         assert_eq!(correlate_with(&e, &set, &topo, now), a);
-        e.rotate(4);
+        e.rotate_left(4);
         assert_eq!(correlate_with(&e, &set, &topo, now), a);
         e.sort_by(|x, y| x.at.cmp(&y.at).then_with(|| x.id.cmp(&y.id)));
         let mut c = Correlator::new(set.clone()).with_topology(topo.clone());
