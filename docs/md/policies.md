@@ -5,7 +5,7 @@ topic: policies
 
 # CRLT policies
 
-*The stored, named parameters of the correlator's commands. crlt's parameter policies are the fleet policy (ao-clap `policy-lib`), the same model, store and precedence as in [every family](../../../ao/docs/md/policies.md#parameter-policies-in-every-family). Which events fold together is not a policy: that is the rules file ([`correlation.md`](correlation.md#the-rule)).*
+*The stored, named parameters of the correlator's commands. crlt's parameter policies are the fleet policy (clap `policy-lib`), the same model, store and precedence as in [every family](../../../ao/docs/md/policies.md#parameter-policies-in-every-family). Which events fold together is not a policy: that is the rules file ([`correlation.md`](correlation.md#the-rule)).*
 
 ## Parameter policies
 

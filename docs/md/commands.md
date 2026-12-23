@@ -43,7 +43,7 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 ## How the commands are classified
 
 - Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/` (4 cards).
-- Every command is verb first: `check rules`, `correlate`, `set policy`, `get policy`.
+- Every command is action first: `check rules`, `correlate`, `set policy`, `get policy`.
 - No command writes anything: `check rules` and `correlate` read their files and print; only `set policy` stores (a parameter policy, the fleet's).
 
 ## check rules
@@ -73,7 +73,7 @@ aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--outp
 
 ## set policy, get policy
 
-- The fleet's parameter policies (ao-clap `policy-lib`), for `check rules` and `correlate`: [`policies.md`](policies.md).
+- The fleet's parameter policies (clap `policy-lib`), for `check rules` and `correlate`: [`policies.md`](policies.md).
 
 ## The messages
 
@@ -90,4 +90,4 @@ aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--outp
 ## The library surface
 
 - The correlator itself is `crlt-lib` (`crlt_lib::correlate`): rules, events, the pure and the incremental form — [`correlation.md`](correlation.md#the-api).
-- Its callers: msgh (re-exports it as `msgh_lib::correlate` for one release), moni, prbl, obsv, wfen and ao-clap (the Results correlation).
+- Its callers: msgh (re-exports it as `msgh_lib::correlate` for one release), moni, prbl, obsv, wfen and clap (the Results correlation).
