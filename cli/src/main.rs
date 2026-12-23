@@ -8,6 +8,10 @@
 //! - `aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS]`
 //!   — an event file folded into correlated events: a dry run of a rule
 //!   change against events that already happened. Nothing is written.
+//! - `aoex crlt list rules | show rule | set rule | delete rule --family F`
+//!   — a family's rules file as managed records ([`rules`]): set and delete
+//!   check the whole file first, may try it on events (`--input`), and have
+//!   a dry run.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -16,6 +20,8 @@ use chrono::{DateTime, Utc};
 use clap::{Parser, Subcommand};
 use crlt_lib::correlate::{correlate_with, format_window, Correlated, CorrState, Event, RuleSet, Stats, Topology};
 use serde_json::{json, Value};
+
+mod rules;
 
 /// The family's message catalog (CRLT<NNNN><severity>).
 const MESSAGES: &str = include_str!("../../specs/msgs/messages.yaml");
@@ -76,6 +82,28 @@ enum Top {
         #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
         json: bool,
     },
+    /// List: rules (a family's correlation rules file, in the order they
+    /// take events).
+    List {
+        #[command(subcommand)]
+        cmd: ListCmd,
+    },
+    /// Show: rule (one rule of a family's correlation rules file).
+    Show {
+        #[command(subcommand)]
+        cmd: ShowCmd,
+    },
+    /// Set: rule (add or replace one rule of a family's correlation rules
+    /// file).
+    Set {
+        #[command(subcommand)]
+        cmd: SetCmd,
+    },
+    /// Delete: rule (remove one rule of a family's correlation rules file).
+    Delete {
+        #[command(subcommand)]
+        cmd: DeleteCmd,
+    },
     /// Write the man pages (`aoex-crlt.1`, `aoex-crlt-<verb>.1`).
     #[command(hide = true)]
     GenMan {
@@ -113,7 +141,145 @@ enum CheckCmd {
     },
 }
 
+/// Which rules file: the family's, or one named.
+#[derive(clap::Args)]
+struct Place {
+    /// The family whose rules file it is: `$AO_HOME/config/<family>/correlation.yaml`
+    /// (moni, obsv, …); empty when --file names the file.
+    #[arg(long, value_name = "FAMILY", default_value = "")]
+    family: String,
+    /// The rules file itself (a family's Results rules:
+    /// `$AO_HOME/config/<family>/results-correlation.yaml`); empty = the
+    /// family's.
+    #[arg(long, value_name = "FILE")]
+    file: Option<PathBuf>,
+}
+
+/// Events to try a change on before it is written.
+#[derive(clap::Args)]
+struct TrialArgs {
+    /// Events to fold with the file as it is and as it would be (a JSON
+    /// array or JSON lines of `{id, at, attrs}`; `-` = stdin): the two
+    /// statistics are reported side by side; empty = no trial.
+    #[arg(long, value_name = "INPUT")]
+    input: Option<PathBuf>,
+    /// The asset-register export for the trial (`[{identity, depends_on,
+    /// labels, …}]`); empty = no topology.
+    #[arg(long, value_name = "ASSETS")]
+    assets: Option<PathBuf>,
+    /// The trial's clock after the last event (RFC 3339); empty = the
+    /// latest event's time.
+    #[arg(long, value_name = "NOW")]
+    now: Option<String>,
+}
+
+#[derive(Subcommand)]
+enum ListCmd {
+    /// List the rules of a family's correlation rules file.
+    ///
+    /// The rules in the order they take events (name, key, window, asset,
+    /// match, …), the inhibitions, the enrichment and the changes — what
+    /// `check rules` says of the file. Exit 1 when there is no file
+    /// (CRLT1010E) or it does not hold (CRLT1001E).
+    #[command(after_long_help = "Examples:\n  aoex crlt list rules --family moni\n  aoex crlt list rules --file $AO_HOME/config/clap/results-correlation.yaml --output json")]
+    Rules {
+        #[command(flatten)]
+        place: Place,
+        /// JSON instead of text.
+        #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum ShowCmd {
+    /// Show one rule of a family's correlation rules file.
+    ///
+    /// Its position among the rules and the rule as YAML (text) or JSON.
+    /// Exit 1 when there is no file (CRLT1010E), the file does not hold
+    /// (CRLT1001E) or it has no such rule (CRLT1011E).
+    #[command(after_long_help = "Examples:\n  aoex crlt show rule --family moni --name by-asset\n  aoex crlt show rule --family obsv --name same-alert --output json")]
+    Rule {
+        #[command(flatten)]
+        place: Place,
+        /// The rule's name.
+        #[arg(long, value_name = "NAME")]
+        name: String,
+        /// JSON instead of text.
+        #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum SetCmd {
+    /// Add or replace one rule of a family's correlation rules file.
+    ///
+    /// The rule (`--rule`: a YAML map `{match, when, key, window, …}`, or a
+    /// rules file holding the rule) replaces the rule of its name in place,
+    /// or is added last, or goes before `--before`. The whole file is
+    /// checked as `check rules` checks it before anything is written; with
+    /// `--input` the events are first folded with the file as it is and as
+    /// it would be, and both statistics reported. The file is written
+    /// atomically in its canonical form (comments are not kept: CRLT1015W);
+    /// its inhibitions, enrichment and changes stay. A missing file is
+    /// created. Exit 0; 1 when the result does not hold (CRLT1001E) or
+    /// cannot be written (CRLT1013E); 2 when the rule or the events do not
+    /// read.
+    #[command(after_long_help = "Examples:\n  aoex crlt set rule --family moni --name by-asset --rule by-asset.yaml --input last-day.jsonl --dry-run\n  aoex crlt set rule --family obsv --name same-alert --rule rule.yaml --before by-service")]
+    Rule {
+        #[command(flatten)]
+        place: Place,
+        /// The rule's name (a name in --rule must be the same).
+        #[arg(long, value_name = "NAME")]
+        name: String,
+        /// The rule as YAML (`{match, when, key, window, mode, max_duration,
+        /// asset, resolve, min_count, expect}`), or a rules file holding it;
+        /// `-` = stdin.
+        #[arg(long, value_name = "RULE")]
+        rule: PathBuf,
+        /// Put the rule before this one (it takes events first); empty =
+        /// in place when it exists, else last.
+        #[arg(long, value_name = "BEFORE", default_value = "")]
+        before: String,
+        #[command(flatten)]
+        trial: TrialArgs,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = check the file as it would be, try it on --input and report; nothing written; false (the default) = write it")]
+        dry_run: bool,
+        /// JSON instead of text.
+        #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
+        json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum DeleteCmd {
+    /// Remove one rule of a family's correlation rules file.
+    ///
+    /// The rest of the file stays as it is (written atomically in its
+    /// canonical form); with `--input` the events are first folded with the
+    /// file as it is and as it would be. Exit 0; 1 when there is no file
+    /// (CRLT1010E), no such rule (CRLT1011E) or it cannot be written
+    /// (CRLT1013E).
+    #[command(after_long_help = "Examples:\n  aoex crlt delete rule --family moni --name by-asset --dry-run\n  aoex crlt delete rule --file rules.yaml --name noisy --input last-day.jsonl")]
+    Rule {
+        #[command(flatten)]
+        place: Place,
+        /// The rule's name.
+        #[arg(long, value_name = "NAME")]
+        name: String,
+        #[command(flatten)]
+        trial: TrialArgs,
+        #[arg(long = "dry-run", value_name = "DRY_RUN", num_args = 0..=1, default_missing_value = "true", action = clap::ArgAction::Set, default_value_t = false, help = "true = report what the delete would take away (and the trial on --input); nothing written; false (the default) = delete it")]
+        dry_run: bool,
+        /// JSON instead of text.
+        #[arg(id = "output", long = "output", value_name = "OUTPUT", default_value = "text", value_parser = output_json(), action = clap::ArgAction::Set)]
+        json: bool,
+    },
+}
+
 /// A failure: its exit code and its catalog message.
+#[derive(Debug)]
 struct Fail(u8, String);
 
 /// The catalog's text of message `n`, `{name}` filled from `args`, as
@@ -175,9 +341,83 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
             print_out(&correlate_report(&out, events.len(), skipped), json);
             Ok(ExitCode::SUCCESS)
         }
+        Top::List { cmd: ListCmd::Rules { place, json } } => {
+            let path = place_path(&place)?;
+            let (set, _) = rules::read_set(&path, &place.family)?;
+            print_out(&check_rules_report(&path, &set), json);
+            Ok(ExitCode::SUCCESS)
+        }
+        Top::Show { cmd: ShowCmd::Rule { place, name, json } } => {
+            let path = place_path(&place)?;
+            let (set, _) = rules::read_set(&path, &place.family)?;
+            print_out(&rules::show(&path, &set, &name)?, json);
+            Ok(ExitCode::SUCCESS)
+        }
+        Top::Set { cmd: SetCmd::Rule { place, name, rule, before, trial, dry_run, json } } => {
+            let path = place_path(&place)?;
+            let (set, text) = match rules::read_set(&path, &place.family) {
+                Ok(x) => x,
+                Err(Fail(1, m)) if m.starts_with("CRLT1010E") => (RuleSet::default(), String::new()),
+                Err(e) => return Err(e),
+            };
+            let r = rules::read_rule(&rule, &name)?;
+            let change = rules::upsert(&path, &set, r, Some(before.as_str()))?;
+            finish_change(&path, &name, &set, &text, change, &trial, dry_run, json, "set rule")
+        }
+        Top::Delete { cmd: DeleteCmd::Rule { place, name, trial, dry_run, json } } => {
+            let path = place_path(&place)?;
+            let (set, text) = rules::read_set(&path, &place.family)?;
+            let change = rules::remove(&path, &set, &name)?;
+            finish_change(&path, &name, &set, &text, change, &trial, dry_run, json, "delete rule")
+        }
         Top::GenMan { out } => gen_man(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
         Top::GenSpecsCli { out } => gen_specs_cli(&out).map(|_| ExitCode::SUCCESS).map_err(|e| Fail(2, e)),
     }
+}
+
+fn place_path(p: &Place) -> Result<PathBuf, Fail> {
+    rules::rules_path(&p.family, p.file.as_deref(), std::env::var("AO_HOME").ok())
+}
+
+/// The events of a trial (`--input`), or none.
+fn trial_events(t: &TrialArgs) -> Result<Option<(Vec<Event>, Topology, Option<DateTime<Utc>>)>, Fail> {
+    let Some(input) = t.input.as_deref().filter(|p| !p.as_os_str().is_empty()) else { return Ok(None) };
+    let now = match t.now.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) => Some(parse_now(s).ok_or_else(|| Fail(2, msg(1004, &[("value", s)])))?),
+    };
+    let label = input.display().to_string();
+    let text = read_input(input).map_err(|e| Fail(2, msg(1002, &[("path", &label), ("reason", &e)])))?;
+    let (events, skipped) = read_events(&text).map_err(|e| Fail(2, msg(1002, &[("path", &label), ("reason", &e)])))?;
+    if skipped > 0 {
+        eprintln!("{}", msg(1003, &[("path", &label), ("count", &skipped.to_string())]));
+    }
+    let topology = match t.assets.as_deref().filter(|p| !p.as_os_str().is_empty()) {
+        None => Topology::default(),
+        Some(p) => std::fs::read_to_string(p)
+            .map_err(|e| e.to_string())
+            .and_then(|x| topology_of(&x))
+            .map_err(|e| Fail(2, msg(1005, &[("path", &p.display().to_string()), ("reason", &e)])))?,
+    };
+    Ok(Some((events, topology, now)))
+}
+
+/// A set or delete after its change was made and checked: the trial, the
+/// write (unless a dry run), the report.
+#[allow(clippy::too_many_arguments)]
+fn finish_change(path: &Path, name: &str, old: &RuleSet, text: &str, change: rules::Change, t: &TrialArgs, dry_run: bool, json: bool, command: &str) -> Result<ExitCode, Fail> {
+    let trial = trial_events(t)?.map(|(events, topo, now)| rules::trial(&events, &topo, now, old, &change.set));
+    let report = rules::change_report(path, name, &change, old.rules.len(), trial.as_ref(), dry_run);
+    if dry_run {
+        command_spec::dry_run::say("crlt", command, command_spec::dry_run::NOTHING_CHANGED, &[("command", command), ("summary", &format!("rule {name} would be {} in {}", change.action, path.display()))]);
+    } else {
+        if rules::has_comments(text) {
+            eprintln!("{}", msg(1015, &[("path", &path.display().to_string())]));
+        }
+        rules::write(path, &change.set)?;
+    }
+    print_out(&report, json);
+    Ok(ExitCode::SUCCESS)
 }
 
 /// The rules, or CRLT1001E (exit 1).
@@ -547,7 +787,7 @@ mod tests {
 
     #[test]
     fn the_catalog_has_every_message_the_command_emits() {
-        for n in [1001, 1002, 1003, 1004, 1005] {
+        for n in [1001, 1002, 1003, 1004, 1005, 1010, 1011, 1012, 1013, 1014, 1015, 1016, 1017] {
             assert!(!msg(n, &[]).contains("(no text)"), "CRLT{n}");
         }
     }
