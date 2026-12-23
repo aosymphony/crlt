@@ -599,6 +599,34 @@ mod window_serde {
     }
 }
 
+/// The window inside saved state: as [`window_serde`], and zero reads back
+/// (an unmatched event has no window; a rule's window is never zero).
+mod state_window_serde {
+    use chrono::Duration;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {
+        super::window_serde::serialize(d, s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum W {
+            N(i64),
+            S(String),
+        }
+        let s = match W::deserialize(d)? {
+            W::N(n) => n.to_string(),
+            W::S(s) => s,
+        };
+        if matches!(s.trim(), "0" | "0s") {
+            return Ok(Duration::zero());
+        }
+        super::parse_window(&s).map_err(serde::de::Error::custom)
+    }
+}
+
 mod opt_window_serde {
     use chrono::Duration;
     use serde::{Deserializer, Serializer};
@@ -725,8 +753,8 @@ pub struct Correlated {
     pub state: CorrState,
     /// The window of its rule — when it closes: `last_seen + window`
     /// (sliding) or `first_seen + window` (fixed), at most `first_seen +
-    /// max_duration`.
-    #[serde(with = "window_serde")]
+    /// max_duration`. Zero on an unmatched event (it closes at once).
+    #[serde(with = "state_window_serde")]
     pub window: Duration,
     /// Set when this one was folded into a root's correlated event (it is
     /// closed; its members are the root's now).
