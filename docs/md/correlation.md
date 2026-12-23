@@ -74,7 +74,7 @@ An event no rule takes passes through as a correlated event of one member, rule 
 A rule with `asset` folds by dependency.
 
 - The dependencies are a `Topology`: asset → the assets it depends on (upstream), walked transitively and cycle-safe.
-- The fleet's source of dependencies is the asset-register export of discovery: ao-disc's asset graph exports `AssetRow {identity, kind, labels, depends_on}`; moni and obsv read that export (`--assets`) and hand its edges to the correlator.
+- The fleet's source of dependencies is the asset-register export of discovery: disc's asset graph exports `AssetRow {identity, kind, labels, depends_on}`; moni and obsv read that export (`--assets`) and hand its edges to the correlator.
 - An event on an asset that depends on an asset with an open correlated event of the same rule joins that one; its asset is listed in `symptoms` and the correlated event's `root` names the upstream asset.
 - When the upstream asset's event comes later, the open correlated events of the dependent assets are merged into the new one: they close with `merged_into` naming it, their members are its members.
 - Without a topology a rule with `asset` simply keys on the asset.
@@ -159,7 +159,7 @@ Rules are per family: a rules file under `$AO_HOME/config/<family>/correlation.y
 
 An absent rules file means the family's shipped default rules.
 
-The results rules are read by ao-clap (`command_spec::results::correlation`) for three readers:
+The results rules are read by clap (`command_spec::results::correlation`) for three readers:
 
 - the Results window (fgui) and `aoex <family> results list` correlate a run's event messages per declaration; a message's `step` is its record's `step` field, else the step that started its child run, else its command and sub-command;
 - the workflow engine keys a failed run's notice by its correlated event (the failure as an event: `msg_id` WFEN0008E, `family`, `step`, `card`, `run_id`), keeping the correlator across runs in `$AO_DATA/wfen/notify/correlation/<family>.json`.

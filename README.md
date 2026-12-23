@@ -1,4 +1,4 @@
-# ao-crlt — the correlator
+# crlt — the correlator
 
 **Many events that are the same become ONE correlated event: the same key within a sliding window, and, over the asset topology, the failures behind a failed asset folded under it as its symptoms.**
 
@@ -36,8 +36,8 @@ let out = correlate(&events, &rules); // Vec<Correlated>
 
 Rust-dependents:
 
-- ao-msgh — re-exports the correlator and makes a message record an event;
-- through msgh: ao-moni, ao-prbl, ao-obsv, ao-wfen and ao-clap (the Results correlation).
+- msgh — re-exports the correlator and makes a message record an event;
+- through msgh: moni, prbl, obsv, wfen and clap (the Results correlation).
 
 wf-dependencies: none — crlt is below the workflow plane.
 
