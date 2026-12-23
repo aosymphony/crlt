@@ -8,11 +8,11 @@ aoex\-crlt\-check\-rules \- Read and validate a correlation rules file
 .SH DESCRIPTION
 Read and validate a correlation rules file.
 .PP
-Every rule named (unique, not `unmatched`), keyed (a key or an asset) and with a positive window; the rules listed in the order they take events. Exit 1 when the file does not hold.
+Every rule named (unique, not `unmatched`), keyed (a key or an asset), with a positive window, every match test and `when` expression compiled (regex, CEL), `max_duration`, `min_count`, `expect`, `resolve` in range; inhibitions, enrichment and changes complete; the rules listed in the order they take events. Exit 1 when the file does not hold.
 .SH OPTIONS
 .TP
 \fB\-\-rules\fR \fI<RULES>\fR
-The correlation rules file (`{rules: [{name, match, key, window, asset}]}`)
+The correlation rules file (`{rules: [{name, match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}], inhibit, enrich, changes}`)
 .TP
 \fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
 JSON instead of text

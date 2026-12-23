@@ -13,7 +13,7 @@ parameters:
 variables:
   WORKFLOW: 'wfen'  # wfen | queue — the workflow engine that runs this card
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
-  RULES: ''  # The correlation rules file (`{rules: [{name, match, key, window, asset}]}`)
+  RULES: ''  # The correlation rules file (`{rules: [{name, match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}], inhibit, enrich, changes}`)
   OUTPUT: 'text'  # JSON instead of text — text | json
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it
   MEMORY_LIMIT: ''  # the step's memory limit (512MiB, 8GiB); empty = none

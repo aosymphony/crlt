@@ -24,13 +24,17 @@ commands:
           Read and validate a correlation rules file.
 
           Every rule named (unique, not `unmatched`), keyed (a key or an
-          asset) and with a positive window; the rules listed in the order
-          they take events. Exit 1 when the file does not hold.
+          asset), with a positive window, every match test and `when`
+          expression compiled (regex, CEL), `max_duration`, `min_count`,
+          `expect`, `resolve` in range; inhibitions, enrichment and
+          changes complete; the rules listed in the order they take
+          events. Exit 1 when the file does not hold.
         parameters:
           rules:
             help: |-
-              The correlation rules file (`{rules: [{name, match, key,
-              window, asset}]}`)
+              The correlation rules file (`{rules: [{name, match,
+              when, key, window, mode, max_duration, asset, resolve,
+              min_count, expect}], inhibit, enrich, changes}`)
             type: path
             value: RULES
             required: true
@@ -52,14 +56,19 @@ commands:
       attrs}`) are folded by the rules in time order (then by id); the
       asset export's `depends_on` edges turn on root/symptom folding
       for rules that name an asset; `--now` closes the windows that
-      passed before it. Nothing is written — a dry run of a rule
-      change against events that already happened. Exit 1 when the
-      rules do not hold, 2 when a file does not read.
+      passed before it (and reports overdue expected follow-ups). The
+      export's other fields and labels are the assets' attributes for
+      a rules file's `enrich`. The result carries the statistics:
+      events in, correlated events out, the compression ratio and the
+      hits per rule. Nothing is written — a dry run of a rule change
+      against events that already happened. Exit 1 when the rules do
+      not hold, 2 when a file does not read.
     parameters:
       rules:
         help: |-
-          The correlation rules file (`{rules: [{name, match, key,
-          window, asset}]}`)
+          The correlation rules file (`{rules: [{name, match,
+          when, key, window, mode, max_duration, asset, resolve,
+          min_count, expect}], inhibit, enrich, changes}`)
         type: path
         value: RULES
         required: true
@@ -73,8 +82,9 @@ commands:
       assets:
         help: |-
           The asset-register export whose `depends_on` edges are
-          the topology (`[{identity, depends_on}]`); empty = no
-          topology
+          the topology and whose fields and labels are the assets'
+          attributes (`[{identity, depends_on, labels, …}]`);
+          empty = no topology
         type: path
         value: ASSETS
       now:
