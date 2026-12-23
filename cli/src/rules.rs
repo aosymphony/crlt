@@ -217,7 +217,7 @@ pub fn change_report(path: &Path, name: &str, c: &Change, before: usize, trial: 
 mod tests {
     use super::*;
 
-    const SET: &str = "rules:\n  - name: a\n    key: [x]\n    window: 5m\n  - name: b\n    key: [y]\n    window: 5m\ninhibit:\n  - {source: {s: 1}, target: {t: 1}}\n";
+    const SET: &str = "rules:\n  - name: a\n    key: [x]\n    window: 5m\n  - name: b\n    key: [y]\n    window: 5m\ninhibit:\n  - {source: {s: \"1\"}, target: {t: \"1\"}}\n";
 
     fn set() -> RuleSet {
         RuleSet::from_yaml(SET).unwrap()
