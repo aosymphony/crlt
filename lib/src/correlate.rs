@@ -44,7 +44,7 @@
 //! "#).unwrap();
 //! let at = |s: &str| chrono::DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&chrono::Utc);
 //! let ev = |id: &str, t: &str| Event::new(id, at(t))
-//!     .attr("msg_id", "PKMG1042E").attr("family", "pkmg").attr("severity", "E");
+//!     .attr("msg_id", "PKGM1042E").attr("family", "pkgm").attr("severity", "E");
 //! let out = correlate(&[ev("a", "2026-11-04T10:00:00Z"), ev("b", "2026-11-04T10:04:00Z")], &rules);
 //! assert_eq!(out.len(), 1);
 //! assert_eq!(out[0].count, 2);
@@ -647,9 +647,9 @@ mod tests {
     #[test]
     fn same_key_within_the_window_folds() {
         let e = [
-            ev("a", 0, &[("msg_id", "PKMG1042E"), ("family", "pkmg")]),
-            ev("b", 3, &[("msg_id", "PKMG1042E"), ("family", "pkmg")]),
-            ev("c", 5, &[("msg_id", "PKMG1043E"), ("family", "pkmg")]),
+            ev("a", 0, &[("msg_id", "PKGM1042E"), ("family", "pkgm")]),
+            ev("b", 3, &[("msg_id", "PKGM1042E"), ("family", "pkgm")]),
+            ev("c", 5, &[("msg_id", "PKGM1043E"), ("family", "pkgm")]),
         ];
         let out = correlate(&e, &rules(BY_MSG));
         assert_eq!(out.len(), 2);
@@ -657,7 +657,7 @@ mod tests {
         assert_eq!(out[0].count, 2);
         assert_eq!(out[0].first_seen, at(0));
         assert_eq!(out[0].last_seen, at(3));
-        assert_eq!(out[0].id, "msg:pkmg/PKMG1042E@20261104T100000Z");
+        assert_eq!(out[0].id, "msg:pkgm/PKGM1042E@20261104T100000Z");
         assert_eq!(out[1].members, ["c"]);
         assert!(out.iter().all(|c| c.state == CorrState::Open));
     }
@@ -695,10 +695,10 @@ mod tests {
     fn match_filters_and_first_rule_wins_and_unmatched_pass_through() {
         let y = "rules:\n  - name: errors\n    match: {severity: [E, W]}\n    key: [family]\n    window: 5m\n  - name: chain\n    key: [chain]\n    window: 5m\n";
         let e = [
-            ev("a", 0, &[("severity", "E"), ("family", "pkmg")]),
-            ev("b", 1, &[("severity", "W"), ("family", "pkmg"), ("chain", "c1")]),
-            ev("c", 1, &[("severity", "I"), ("family", "pkmg"), ("chain", "c1")]),
-            ev("d", 2, &[("severity", "I"), ("family", "pkmg")]),
+            ev("a", 0, &[("severity", "E"), ("family", "pkgm")]),
+            ev("b", 1, &[("severity", "W"), ("family", "pkgm"), ("chain", "c1")]),
+            ev("c", 1, &[("severity", "I"), ("family", "pkgm"), ("chain", "c1")]),
+            ev("d", 2, &[("severity", "I"), ("family", "pkgm")]),
         ];
         let out = correlate(&e, &rules(y));
         let by_rule = |r: &str| out.iter().filter(|c| c.rule == r).cloned().collect::<Vec<_>>();

@@ -361,7 +361,7 @@ mod tests {
     fn correlate_folds_a_storm_into_one_event() {
         let set = RuleSet::from_yaml(RULES).unwrap();
         let lines: String = (0..5)
-            .map(|i| format!("{{\"id\":\"e{i}\",\"at\":\"2026-11-25T10:0{i}:00Z\",\"attrs\":{{\"msg_id\":\"PKMG1042E\",\"family\":\"pkmg\",\"severity\":\"E\"}}}}\n"))
+            .map(|i| format!("{{\"id\":\"e{i}\",\"at\":\"2026-11-25T10:0{i}:00Z\",\"attrs\":{{\"msg_id\":\"PKGM1042E\",\"family\":\"pkgm\",\"severity\":\"E\"}}}}\n"))
             .collect();
         let (events, skipped) = read_events(&format!("{lines}{{\"no\":\"event\"}}\n")).unwrap();
         assert_eq!((events.len(), skipped), (5, 1));
