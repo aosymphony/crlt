@@ -161,5 +161,5 @@ An absent rules file means the family's shipped default rules.
 
 The results rules are read by clap (`command_spec::results::correlation`) for three readers:
 
-- the Results window (fgui) and `aoex <family> results list` correlate a run's event messages per declaration; a message's `step` is its record's `step` field, else the step that started its child run, else its command and sub-command;
+- the Results window (guip) and `aoex <family> results list` correlate a run's event messages per declaration; a message's `step` is its record's `step` field, else the step that started its child run, else its command and sub-command;
 - the workflow engine keys a failed run's notice by its correlated event (the failure as an event: `msg_id` WFEN0008E, `family`, `step`, `card`, `run_id`), keeping the correlator across runs in `$AO_DATA/wfen/notify/correlation/<family>.json`.

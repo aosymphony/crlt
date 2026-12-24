@@ -27,8 +27,8 @@ tasks:
     set -e; mkdir -p "${WORK}";
     printf 'rules:\n  - name: same-failure\n    match: { severity: E }\n    key: [msg_id, family]\n    window: 5m\n' > "${WORK}/rules.yaml";
     python3 -c 'import json,datetime as d; t=d.datetime(2026,11,25,10,0,tzinfo=d.timezone.utc);
-    rows=[{"id":"pack-%02d" % i,"at":(t+d.timedelta(seconds=30*i)).isoformat().replace("+00:00","Z"),"attrs":{"msg_id":"PKMG1042E","family":"pkmg","severity":"E"}} for i in range(40)];
-    rows.append({"id":"info-1","at":"2026-11-25T10:05:00Z","attrs":{"msg_id":"PKMG0001I","family":"pkmg","severity":"I"}});
+    rows=[{"id":"pack-%02d" % i,"at":(t+d.timedelta(seconds=30*i)).isoformat().replace("+00:00","Z"),"attrs":{"msg_id":"PKGM1042E","family":"pkgm","severity":"E"}} for i in range(40)];
+    rows.append({"id":"info-1","at":"2026-11-25T10:05:00Z","attrs":{"msg_id":"PKGM0001I","family":"pkgm","severity":"I"}});
     rows.append({"not":"an event"});
     print("\n".join(json.dumps(r) for r in rows))' > "${WORK}/storm.jsonl"
 - name: the-storm-folds-into-one-event
@@ -43,12 +43,12 @@ tasks:
     assert len(s)==1 and len(u)==1 and len(c)==2, c; s=s[0];
     assert s["count"]==40 and s["members"][0]=="pack-00" and s["members"][-1]=="pack-39", s;
     assert s["first_seen"]=="2026-11-25T10:00:00Z" and s["last_seen"]=="2026-11-25T10:19:30Z", s;
-    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKMG1042E","family":"pkmg"}, s;
-    assert s["id"]=="same-failure:pkmg/PKMG1042E@20261125T100000Z", s["id"];
+    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKGM1042E","family":"pkgm"}, s;
+    assert s["id"]=="same-failure:pkgm/PKGM1042E@20261125T100000Z", s["id"];
     assert u[0]["members"]==["info-1"] and u[0]["state"]=="closed", u' "${WORK}/out.json";
     aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" > "${WORK}/out.txt" 2>/dev/null;
     grep -q '^41 event(s) → 2 correlated event(s) (1 skipped)$' "${WORK}/out.txt";
-    grep -q 'same-failure:pkmg/PKMG1042E@20261125T100000Z  open  count 40' "${WORK}/out.txt"
+    grep -q 'same-failure:pkgm/PKGM1042E@20261125T100000Z  open  count 40' "${WORK}/out.txt"
 - name: now-closes-the-window
   depends_on: [the-storm-folds-into-one-event]
   command: >-
