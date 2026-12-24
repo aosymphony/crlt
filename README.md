@@ -3,7 +3,7 @@
 **Many events that are the same become ONE correlated event: the same key within a sliding window, and, over the asset topology, the failures behind a failed asset folded under it as its symptoms.**
 
 - The one correlator of the fleet: moni groups its problems with it, prbl its occurrences, obsv its alerts and message records, the workflow engine its failure notices; the Results view and the failure e-mail read what it makes.
-- It came from msgh unchanged (`msgh_lib::correlate`, with its tests); msgh re-exports it as `msgh_lib::correlate` for one release, so its callers did not change.
+- msgh re-exports it as `msgh_lib::correlate` for one release, so its callers need no change.
 - The design: [docs/md/correlation.md](docs/md/correlation.md).
 
 ## What is here
