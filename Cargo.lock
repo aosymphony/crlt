@@ -85,6 +85,7 @@ dependencies = [
  "clap_mangen",
  "command-spec",
  "crlt-lib 1.0.0",
+ "fndn-prim",
  "msgh-lib",
  "serde_json",
  "serde_yaml",

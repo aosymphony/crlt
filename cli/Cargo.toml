@@ -17,6 +17,8 @@ path = "src/main.rs"
 # the message catalogue's one parse and render (msgh_lib::Catalog)
 msgh-lib = { git = "https://github.com/aosymphony/msgh.git", tag = "v1.1.76" }
 crlt-lib = { path = "../lib" }
+# the roots (fndn_prim::place::ao_home)
+fndn-prim = { git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.76" }
 # THE FLEET POLICY and the CLI surface spec (gen-specs-cli), as every family
 command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.76", features = ["clap-bridge"] }
 clap = { version = "4", features = ["derive", "env", "string"] }

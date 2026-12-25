@@ -33,8 +33,8 @@ pub fn rules_path(family: &str, file: Option<&Path>, home: Option<String>) -> Re
     if !family.starts_with(|c: char| c.is_ascii_lowercase()) || !family.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
         return Err(Fail(2, msg(1017, &[("family", family)])));
     }
-    let home = home.filter(|h| !h.trim().is_empty()).unwrap_or_else(|| "/appl/ao".into());
-    Ok(Path::new(&home).join("config").join(family).join("correlation.yaml"))
+    let home = fndn_prim::place::ao_home(&|k| if k == "AO_HOME" { home.clone() } else { None });
+    Ok(home.join("config").join(family).join("correlation.yaml"))
 }
 
 /// The rules file read and checked; a missing file is CRLT1010E (exit 1).

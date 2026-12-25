@@ -376,7 +376,7 @@ fn run(cli: Cli) -> Result<ExitCode, Fail> {
 }
 
 fn place_path(p: &Place) -> Result<PathBuf, Fail> {
-    rules::rules_path(&p.family, p.file.as_deref(), std::env::var("AO_HOME").ok())
+    rules::rules_path(&p.family, p.file.as_deref(), fndn_prim::place::home_given(&|k| std::env::var(k).ok()).map(|h| h.display().to_string()))
 }
 
 /// The events of a trial (`--input`), or none.
