@@ -13,21 +13,21 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 7 cases in 7 scenario files |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 7 |
-| unit tests | `#[test]` in the crates' `src/` | 36 |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 8 cases in 8 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 8 |
+| unit tests | `#[test]` in the crates' `src/` | 43 |
 | integration tests | `#[test]` in the crates' `tests/` | 1 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `aoex-crlt` | 10 | 1 | 0 |
-| `crlt-lib` | 26 | 0 | 0 |
+| `aoex-crlt` | 16 | 1 | 0 |
+| `crlt-lib` | 27 | 0 | 0 |
 
 ## 2. The commands and their tests
 
-5 commands; 2 have every test kind their class requires.
+9 commands; 6 have every test kind their class requires.
 One row per command and test: the kind, the test, what it proves.
 A scenario with cases names them; `exit` in the check column means only the exit code is checked, `asserted` that the outcome is.
 `<family>:<scenario>` is a scenario of another family that calls the command.
@@ -40,6 +40,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check rules` | cli | `correlate-lifecycle` | asserted | crlt correlate — a clearing event closes the correlated event before its window (resolve), max_duration cuts a 2-hour storm into 4, fixed windows count from the first member, the statistics say the compression per rule. |
 | `check rules` | cli | `correlate-match` | asserted | crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket |
 | `check rules` | cli | `correlate-patterns` | asserted | crlt correlate — min_count holds a correlated event until its threshold |
+| `check rules` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
 | `check rules` | unit | `aoex-crlt` `check_rules_lists_the_rules` | test | check rules lists the rules |
 | `check rules` | unit | `aoex-crlt` `check_rules_refuses_a_bad_file` | test | check rules refuses a bad file |
 | `check rules` | unit | `aoex-crlt` `check_rules_lists_the_new_fields` | test | check rules lists the new fields |
@@ -55,10 +56,21 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `correlate` | unit | `aoex-crlt` `correlate_reports_the_statistics` | test | correlate reports the statistics |
 | `correlate` | unit | `crlt-lib` `same_key_within_the_window_folds` | test | same key within the window folds |
 | `correlate` | unit | `crlt-lib` `the_window_slides_and_closes` | test | the window slides and closes |
-| `correlate` | unit | 20 more in `crlt-lib` | test | |
+| `correlate` | unit | 21 more in `crlt-lib` | test | |
 | `delete policy` | — | — | — | excluded by the test plan |
+| `delete rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `delete rule` | unit | `aoex-crlt` `delete_removes_one_and_refuses_an_unknown` | test | delete removes one and refuses an unknown |
 | `get policy` | — | — | — | excluded by the test plan |
+| `list rules` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `list rules` | unit | `aoex-crlt` `check_rules_lists_the_rules` | test | check rules lists the rules |
+| `list rules` | unit | `aoex-crlt` `check_rules_lists_the_new_fields` | test | check rules lists the new fields |
 | `set policy` | — | — | — | excluded by the test plan |
+| `set rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `set rule` | unit | `aoex-crlt` `set_adds_replaces_and_moves_a_rule` | test | set adds replaces and moves a rule |
+| `set rule` | unit | `aoex-crlt` `set_refuses_what_does_not_hold` | test | set refuses what does not hold |
+| `set rule` | unit | `aoex-crlt` `write_is_atomic_and_reads_back_the_same` | test | write is atomic and reads back the same |
+| `show rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `show rule` | unit | `aoex-crlt` `show_and_the_trial_report` | test | show and the trial report |
 
 ## 3. Not tested yet
 
