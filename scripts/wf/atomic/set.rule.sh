@@ -2,7 +2,7 @@
 # set rule.sh — standalone shell form of ../../../specs/run/wf/atomic/set.rule.yaml.
 # Add or replace one rule of a family's correlation rules file
 # 1 step(s).
-# Required (export as environment variables): NAME, RULE
+# Required (export as environment variables): NAME, RULE_FILE
 # Optional (--flag, or environment variable): --workflow, --workload,
 # --family, --file, --before, --input, --assets, --now, --dry-run,
 # --output, --time-limit, --memory-limit
@@ -11,7 +11,7 @@
 set -euo pipefail
 
 : "${NAME:?required — set the NAME environment variable}"
-: "${RULE:?required — set the RULE environment variable}"
+: "${RULE_FILE:?required — set the RULE_FILE environment variable}"
 
 WORKFLOW="${WORKFLOW:-wfen}"
 WORKLOAD="${WORKLOAD:-wlen}"
@@ -48,6 +48,6 @@ done
 log() { printf '[%s] %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
 
 log "Step 1/1: rule"
-${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex crlt set rule --family "${FAMILY}" --file "${FILE}" --name "${NAME}" --rule "${RULE}" --before "${BEFORE}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --dry-run "${DRY_RUN}" --output "${OUTPUT}"
+${TIME_LIMIT:+timeout ${TIME_LIMIT}} aoex crlt set rule --family "${FAMILY}" --file "${FILE}" --name "${NAME}" --rule "${RULE_FILE}" --before "${BEFORE}" --input "${INPUT}" --assets "${ASSETS}" --now "${NOW}" --dry-run "${DRY_RUN}" --output "${OUTPUT}"
 
 log "set rule complete."
