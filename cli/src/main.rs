@@ -236,7 +236,7 @@ enum SetCmd {
         /// The rule as YAML (`{match, when, key, window, mode, max_duration,
         /// asset, resolve, min_count, expect}`), or a rules file holding it;
         /// `-` = stdin.
-        #[arg(long, value_name = "RULE")]
+        #[arg(long, value_name = "RULE_FILE")]
         rule: PathBuf,
         /// Put the rule before this one (it takes events first); empty =
         /// in place when it exists, else last.

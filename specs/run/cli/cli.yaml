@@ -456,7 +456,7 @@ commands:
               max_duration, asset, resolve, min_count, expect}`), or a
               rules file holding it; `-` = stdin
             type: path
-            value: RULE
+            value: RULE_FILE
             required: true
           before:
             help: |-
