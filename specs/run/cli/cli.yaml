@@ -103,7 +103,9 @@ commands:
         - text
         - json
   delete:
-    about: Delete a named policy (`delete policy`)
+    about: |-
+      Delete: rule (remove one rule of a family's correlation rules
+      file)
     compiled: true
     commands:
       policy:
@@ -145,6 +147,78 @@ commands:
             possible_values:
             - 'true'
             - 'false'
+      rule:
+        about: Remove one rule of a family's correlation rules file
+        about_long: |-
+          Remove one rule of a family's correlation rules file.
+
+          The rest of the file stays as it is (written atomically in its
+          canonical form); with `--input` the events are first folded with
+          the file as it is and as it would be. Exit 0; 1 when there is no
+          file (CRLT1010E), no such rule (CRLT1011E) or it cannot be
+          written (CRLT1013E).
+        parameters:
+          family:
+            help: |-
+              The family whose rules file it is:
+              `$AO_HOME/config/<family>/correlation.yaml` (moni, obsv,
+              …); empty when --file names the file
+            type: string
+            value: FAMILY
+            default: ''
+          file:
+            help: |-
+              The rules file itself (a family's Results rules:
+              `$AO_HOME/config/<family>/results-correlation.yaml`);
+              empty = the family's
+            type: path
+            value: FILE
+          name:
+            help: |-
+              The rule's name
+            type: string
+            value: NAME
+            required: true
+          input:
+            help: |-
+              Events to fold with the file as it is and as it would be
+              (a JSON array or JSON lines of `{id, at, attrs}`; `-` =
+              stdin): the two statistics are reported side by side;
+              empty = no trial
+            type: path
+            value: INPUT
+          assets:
+            help: |-
+              The asset-register export for the trial (`[{identity,
+              depends_on, labels, …}]`); empty = no topology
+            type: path
+            value: ASSETS
+          now:
+            help: |-
+              The trial's clock after the last event (RFC 3339); empty
+              = the latest event's time
+            type: string
+            value: NOW
+          dry-run:
+            help: |-
+              true = report what the delete would take away (and the
+              trial on --input); nothing written; false (the default)
+              = delete it
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          output:
+            help: |-
+              JSON instead of text
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
   get:
     about: Show the stored parameter policies (`get policy`)
     compiled: true
@@ -183,8 +257,50 @@ commands:
             possible_values:
             - text
             - json
+  list:
+    about: |-
+      List: rules (a family's correlation rules file, in the order
+      they take events)
+    compiled: true
+    commands:
+      rules:
+        about: List the rules of a family's correlation rules file
+        about_long: |-
+          List the rules of a family's correlation rules file.
+
+          The rules in the order they take events (name, key, window,
+          asset, match, …), the inhibitions, the enrichment and the
+          changes — what `check rules` says of the file. Exit 1 when
+          there is no file (CRLT1010E) or it does not hold (CRLT1001E).
+        parameters:
+          family:
+            help: |-
+              The family whose rules file it is:
+              `$AO_HOME/config/<family>/correlation.yaml` (moni, obsv,
+              …); empty when --file names the file
+            type: string
+            value: FAMILY
+            default: ''
+          file:
+            help: |-
+              The rules file itself (a family's Results rules:
+              `$AO_HOME/config/<family>/results-correlation.yaml`);
+              empty = the family's
+            type: path
+            value: FILE
+          output:
+            help: |-
+              JSON instead of text
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
   set:
-    about: Set a parameter policy (`set policy`)
+    about: |-
+      Set: rule (add or replace one rule of a family's correlation
+      rules file)
     compiled: true
     commands:
       policy:
@@ -208,6 +324,10 @@ commands:
             possible_values:
             - check rules
             - correlate
+            - list rules
+            - show rule
+            - set rule
+            - delete rule
           name:
             help: |-
               The policy's name (the next version is written; a set
@@ -252,3 +372,179 @@ commands:
             - assets
             - now
             - output
+          delete policy:
+            about: |-
+              Delete a policy — where it is used first; restorable for 30
+              days
+            parameters:
+            - confirm
+          delete rule:
+            about: Remove one rule of a family's correlation rules file
+            parameters:
+            - family
+            - file
+            - input
+            - assets
+            - now
+            - output
+          list rules:
+            about: List the rules of a family's correlation rules file
+            parameters:
+            - family
+            - file
+            - output
+          set policy:
+            about: Set a parameter policy as its next version
+          set rule:
+            about: Add or replace one rule of a family's correlation rules file
+            parameters:
+            - family
+            - file
+            - rule
+            - before
+            - input
+            - assets
+            - now
+            - output
+          show rule:
+            about: Show one rule of a family's correlation rules file
+            parameters:
+            - family
+            - file
+            - output
+      rule:
+        about: Add or replace one rule of a family's correlation rules file
+        about_long: |-
+          Add or replace one rule of a family's correlation rules file.
+
+          The rule (`--rule`: a YAML map `{match, when, key, window,
+          …}`, or a rules file holding the rule) replaces the rule of
+          its name in place, or is added last, or goes before `--before`.
+          The whole file is checked as `check rules` checks it before
+          anything is written; with `--input` the events are first folded
+          with the file as it is and as it would be, and both statistics
+          reported. The file is written atomically in its canonical form
+          (comments are not kept: CRLT1015W); its inhibitions, enrichment
+          and changes stay. A missing file is created. Exit 0; 1 when the
+          result does not hold (CRLT1001E) or cannot be written
+          (CRLT1013E); 2 when the rule or the events do not read.
+        parameters:
+          family:
+            help: |-
+              The family whose rules file it is:
+              `$AO_HOME/config/<family>/correlation.yaml` (moni, obsv,
+              …); empty when --file names the file
+            type: string
+            value: FAMILY
+            default: ''
+          file:
+            help: |-
+              The rules file itself (a family's Results rules:
+              `$AO_HOME/config/<family>/results-correlation.yaml`);
+              empty = the family's
+            type: path
+            value: FILE
+          name:
+            help: |-
+              The rule's name (a name in --rule must be the same)
+            type: string
+            value: NAME
+            required: true
+          rule:
+            help: |-
+              The rule as YAML (`{match, when, key, window, mode,
+              max_duration, asset, resolve, min_count, expect}`), or a
+              rules file holding it; `-` = stdin
+            type: path
+            value: RULE
+            required: true
+          before:
+            help: |-
+              Put the rule before this one (it takes events first);
+              empty = in place when it exists, else last
+            type: string
+            value: BEFORE
+            default: ''
+          input:
+            help: |-
+              Events to fold with the file as it is and as it would be
+              (a JSON array or JSON lines of `{id, at, attrs}`; `-` =
+              stdin): the two statistics are reported side by side;
+              empty = no trial
+            type: path
+            value: INPUT
+          assets:
+            help: |-
+              The asset-register export for the trial (`[{identity,
+              depends_on, labels, …}]`); empty = no topology
+            type: path
+            value: ASSETS
+          now:
+            help: |-
+              The trial's clock after the last event (RFC 3339); empty
+              = the latest event's time
+            type: string
+            value: NOW
+          dry-run:
+            help: |-
+              true = check the file as it would be, try it on --input
+              and report; nothing written; false (the default) = write
+              it
+            type: enum
+            value: DRY_RUN
+            default: 'false'
+            possible_values:
+            - 'true'
+            - 'false'
+          output:
+            help: |-
+              JSON instead of text
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json
+  show:
+    about: 'Show: rule (one rule of a family''s correlation rules file)'
+    compiled: true
+    commands:
+      rule:
+        about: Show one rule of a family's correlation rules file
+        about_long: |-
+          Show one rule of a family's correlation rules file.
+
+          Its position among the rules and the rule as YAML (text) or
+          JSON. Exit 1 when there is no file (CRLT1010E), the file does
+          not hold (CRLT1001E) or it has no such rule (CRLT1011E).
+        parameters:
+          family:
+            help: |-
+              The family whose rules file it is:
+              `$AO_HOME/config/<family>/correlation.yaml` (moni, obsv,
+              …); empty when --file names the file
+            type: string
+            value: FAMILY
+            default: ''
+          file:
+            help: |-
+              The rules file itself (a family's Results rules:
+              `$AO_HOME/config/<family>/results-correlation.yaml`);
+              empty = the family's
+            type: path
+            value: FILE
+          name:
+            help: |-
+              The rule's name
+            type: string
+            value: NAME
+            required: true
+          output:
+            help: |-
+              JSON instead of text
+            type: enum
+            value: OUTPUT
+            default: text
+            possible_values:
+            - text
+            - json

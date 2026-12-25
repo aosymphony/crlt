@@ -1,7 +1,8 @@
 # CRLT message catalog — the family's numbered messages (ao-msgh
 # doctrine: the catalog IS the implementation). Message id:
 # CRLT<NNNN><severity>.
-#   1000-1099  the correlator commands (check rules, correlate)
+#   1000-1099  the correlator commands (check rules, correlate; 1010-1019
+#              the rules as managed records)
 #   8000-8099  the shared policy command (ao-clap policy-lib, every family)
 #   8120-8129  the dry run (ao-clap command-spec, every family)
 family: crlt
@@ -25,6 +26,33 @@ messages:
   1005:
     severity: E
     text: "{path}: the asset export does not read — {reason}"
+
+  # ── the rules as managed records (list rules, show rule, set rule,
+  # delete rule) ───────────────────────────────────────────────────
+  1010:
+    severity: E
+    text: "{path}: no rules file — `aoex crlt set rule --family {family} --name <rule> --rule <file>` writes the first rule"
+  1011:
+    severity: E
+    text: "{path}: no rule named {name}"
+  1012:
+    severity: E
+    text: "{path}: the rule does not read — {reason}"
+  1013:
+    severity: E
+    text: "{path}: the rules file cannot be written — {reason}"
+  1014:
+    severity: E
+    text: "no rules file named — --family <family> (its $AO_HOME/config/<family>/correlation.yaml) or --file <path>"
+  1015:
+    severity: W
+    text: "{path}: written in its canonical form — the comments it had are not kept"
+  1016:
+    severity: E
+    text: "--before {before}: no other rule of that name in {path}"
+  1017:
+    severity: E
+    text: "--family {family}: not a family name (lower-case letters, digits, '-')"
 
   # ── the shared policy command (ao-clap policy-lib; block 8000-8099 in
   # every family) ─────────────────────────────────────────────────

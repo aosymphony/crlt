@@ -1,0 +1,88 @@
+# AO workflow — scenario: manage-rules
+#
+# RULES AS MANAGED RECORDS: a family's correlation rules file
+# ($AO_HOME/config/<family>/correlation.yaml) is written rule by rule. The
+# first `set rule` creates it; a dry run with `--input` folds the day's
+# events with the file as it is and as it would be and reports both
+# statistics, writing nothing; the real set writes it; `list rules` and
+# `show rule` read it; a second rule goes before the first; a rule that
+# does not hold (no key) is refused with CRLT1001E and the file stays;
+# `delete rule` takes one away (its dry run first). No file and an unknown
+# rule are refused (CRLT1010E, CRLT1011E). Everything in the sandbox's
+# AO_HOME.
+name: manage-rules
+description: |-
+  Scenario: crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed rule refused (CRLT1001E), a delete and its dry run, no file and an unknown rule refused.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, the events and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: a-rule-and-a-storm
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'match: { severity: E }\nkey: [msg_id, family]\nwindow: 10m\n' > "${WORK}/same-failure.yaml";
+    printf 'key: [asset]\nasset: asset\nwindow: 10m\n' > "${WORK}/by-asset.yaml";
+    printf 'key: []\nwindow: 10m\n' > "${WORK}/unkeyed.yaml";
+    python3 -c 'import json;
+    print("\n".join(json.dumps({"id":"e%d" % i,"at":"2026-11-25T10:0%d:00Z" % i,"attrs":{"msg_id":"PKMG1042E","family":"pkmg","severity":"E"}}) for i in range(6)))' > "${WORK}/day.jsonl"
+- name: no-file-yet
+  depends_on: [a-rule-and-a-storm]
+  command: >-
+    set +e;
+    aoex crlt list rules --family moni > /dev/null 2> "${WORK}/err.txt"; rc=$?; set -e;
+    test "$rc" = 1; grep -q '^CRLT1010E .*no rules file' "${WORK}/err.txt"
+- name: set-the-first-rule-dry-then-real
+  depends_on: [no-file-yet]
+  command: >-
+    set -e;
+    aoex crlt set rule --family moni --name same-failure --rule "${WORK}/same-failure.yaml" --input "${WORK}/day.jsonl" --dry-run true --output json > "${WORK}/dry.json";
+    test ! -e "${AO_HOME}/config/moni/correlation.yaml";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert v["written"] is False and v["action"]=="added" and v["position"]==1, v;
+    t=v["trial"]; assert t["events"]==6 and t["before"]["correlated"]==6 and t["after"]["correlated"]==1 and t["after"]["rule"]=={"events":6,"correlated":1}, t' "${WORK}/dry.json";
+    aoex crlt set rule --family moni --name same-failure --rule "${WORK}/same-failure.yaml" | grep -q 'rule same-failure added (position 1; 0 → 1 rule(s))';
+    aoex crlt check rules --rules "${AO_HOME}/config/moni/correlation.yaml" | grep -q '1 rule(s), valid'
+- name: list-show-and-order
+  depends_on: [set-the-first-rule-dry-then-real]
+  command: >-
+    set -e;
+    aoex crlt set rule --family moni --name by-asset --rule "${WORK}/by-asset.yaml" --before same-failure > /dev/null;
+    aoex crlt list rules --family moni --output json > "${WORK}/list.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert [r["name"] for r in v["rules"]]==["by-asset","same-failure"], v' "${WORK}/list.json";
+    aoex crlt show rule --family moni --name same-failure > "${WORK}/show.txt";
+    grep -q 'rule 2 of 2' "${WORK}/show.txt"; grep -q '^window: 10m$' "${WORK}/show.txt";
+    aoex crlt show rule --family moni --name by-asset --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); assert v["position"]==1 and v["rule"]["asset"]=="asset", v'
+- name: refused-and-unchanged
+  depends_on: [list-show-and-order]
+  command: >-
+    set -e; cp "${AO_HOME}/config/moni/correlation.yaml" "${WORK}/before.yaml";
+    set +e; aoex crlt set rule --family moni --name unkeyed --rule "${WORK}/unkeyed.yaml" 2> "${WORK}/err.txt"; rc=$?; set -e;
+    test "$rc" = 1; grep -q '^CRLT1001E .*no key' "${WORK}/err.txt";
+    set +e; aoex crlt show rule --family moni --name nope 2> "${WORK}/err.txt"; rc=$?; set -e;
+    test "$rc" = 1; grep -q '^CRLT1011E .*no rule named nope' "${WORK}/err.txt";
+    cmp "${WORK}/before.yaml" "${AO_HOME}/config/moni/correlation.yaml"
+- name: delete-a-rule
+  depends_on: [refused-and-unchanged]
+  command: >-
+    set -e;
+    aoex crlt delete rule --family moni --name by-asset --dry-run true | grep -q '^DRY RUN: nothing written — .*rule by-asset would be deleted (position 1; 2 → 1 rule(s))';
+    cmp "${WORK}/before.yaml" "${AO_HOME}/config/moni/correlation.yaml";
+    aoex crlt delete rule --family moni --name by-asset | grep -q 'rule by-asset deleted';
+    aoex crlt list rules --family moni --output json | python3 -c 'import json,sys; v=json.load(sys.stdin); assert [r["name"] for r in v["rules"]]==["same-failure"], v'
+edges:
+- from: a-rule-and-a-storm
+  to: no-file-yet
+- from: no-file-yet
+  to: set-the-first-rule-dry-then-real
+- from: set-the-first-rule-dry-then-real
+  to: list-show-and-order
+- from: list-show-and-order
+  to: refused-and-unchanged
+- from: refused-and-unchanged
+  to: delete-a-rule

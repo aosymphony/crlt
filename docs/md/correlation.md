@@ -10,6 +10,7 @@ Many events that are the same become ONE correlated event.
 - It is a library (`crlt-lib`, modules `crlt_lib::correlate` and `crlt_lib::expr`), no daemon: pure functions over an event list plus an incremental form for streams.
 - msgh re-exports it as `msgh_lib::correlate` for one release, so its callers build unchanged; new code names `crlt_lib::correlate`.
 - `aoex crlt check rules` checks a rules file, `aoex crlt correlate` folds an event file offline ([`commands.md`](commands.md)).
+- `aoex crlt list rules`, `show rule`, `set rule`, `delete rule` manage a family's rules file (`$AO_HOME/config/<family>/correlation.yaml`) rule by rule: a change is checked whole and may be tried on events before it is written ([`commands.md`](commands.md#set-rule)).
 
 ## The event
 

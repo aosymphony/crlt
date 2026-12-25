@@ -42,9 +42,9 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 
 ## How the commands are classified
 
-- Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/` (4 cards).
-- Every command is action first: `check rules`, `correlate`, `set policy`, `get policy`.
-- No command writes anything: `check rules` and `correlate` read their files and print; only `set policy` stores (a parameter policy, the fleet's).
+- Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/`.
+- Every command is action first: `check rules`, `correlate`, `list rules`, `show rule`, `set rule`, `delete rule`, `set policy`, `get policy`.
+- `check rules`, `correlate`, `list rules` and `show rule` read and print; `set rule` and `delete rule` write a family's rules file (each with `--dry-run`); `set policy` stores a parameter policy (the fleet's).
 
 ## check rules
 
@@ -71,6 +71,59 @@ aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--outp
 - `--json`: `{events, skipped, correlated: [Correlated], stats}` — every correlated event, merged ones included (the shape in [`correlation.md`](correlation.md#the-correlated-event)); `stats` the correlation statistics (events, correlated, ratio, reported, held, inhibited, resolved, merged, missing, clearing, per_rule — [`correlation.md`](correlation.md#statistics)).
 - Exit 0; exit 1 when the rules do not hold (`CRLT1001E`); exit 2 when the events do not read (`CRLT1002E`), `--now` is no time (`CRLT1004E`) or the asset export does not read (`CRLT1005E`).
 
+## The rules file of a family
+
+`list rules`, `show rule`, `set rule` and `delete rule` work on one rules file:
+
+- `--family F`: `$AO_HOME/config/F/correlation.yaml` (`$AO_HOME` default `/appl/ao`) — the file moni (`moni.watch.correlation`) and obsv read.
+- `--file PATH`: any rules file instead — a family's Results rules are `$AO_HOME/config/F/results-correlation.yaml`.
+- One of the two is needed (`CRLT1014E`); a family name is lower-case letters, digits and `-` (`CRLT1017E`).
+
+## list rules
+
+```
+aoex crlt list rules --family F | --file PATH [--output json]
+```
+
+- The rules in the order they take events, the inhibitions, the enrichment and the changes — the same text and JSON as `check rules` of that file.
+- Exit 0; exit 1 when there is no file (`CRLT1010E`) or it does not hold (`CRLT1001E`).
+
+## show rule
+
+```
+aoex crlt show rule --family F | --file PATH --name NAME [--output json]
+```
+
+- One rule: its position among the rules and the rule as YAML.
+- `--json`: `{file, position, of, rule}` (`rule` every field of the rule).
+- Exit 0; exit 1 when there is no file (`CRLT1010E`), it does not hold (`CRLT1001E`) or it has no such rule (`CRLT1011E`).
+
+## set rule
+
+```
+aoex crlt set rule --family F | --file PATH --name NAME --rule FILE [--before NAME] [--input FILE [--assets FILE] [--now TS]] [--dry-run true] [--output json]
+```
+
+- `--rule`: the rule as YAML (`{match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}`; a `name` in it must be `--name`), or a rules file holding the rule; `-` reads stdin. A rule that does not read: `CRLT1012E`, exit 2.
+- It replaces the rule of its name in place, or is added last; `--before NAME` puts it before that rule (it then takes events first). `--before` naming no other rule: `CRLT1016E`, exit 2.
+- The whole file as it would be is checked as `check rules` checks it; one that does not hold is refused (`CRLT1001E`, exit 1) and nothing is written.
+- `--input`: the events are first folded with the file as it is and as it would be (as `correlate` folds them) and both statistics are reported: correlated events, compression, reported, and the rule's own events → correlated events.
+- The file is written atomically (a temporary file renamed over it) in its canonical form: comments are not kept (`CRLT1015W` when it had some); its `inhibit`, `enrich` and `changes` stay. A missing file (and its directory) is created.
+- `--dry-run true`: everything checked and tried, the report begins `DRY RUN: nothing written —`; the file is not touched.
+- Text: `<file>: rule <name> added|replaced (position <n>; <before> → <after> rule(s))`, then the trial line.
+- `--json`: `{file, rule, action, position, rules: {before, after}, dry_run, written, trial?: {events, before, after}}`.
+- Exit 0; 1 when the result does not hold (`CRLT1001E`) or the file cannot be written (`CRLT1013E`); 2 when the rule, the events (`CRLT1002E`), `--now` (`CRLT1004E`) or the asset export (`CRLT1005E`) do not read.
+
+## delete rule
+
+```
+aoex crlt delete rule --family F | --file PATH --name NAME [--input FILE [--assets FILE] [--now TS]] [--dry-run true] [--output json]
+```
+
+- Removes the rule; the rest of the file stays (written as `set rule` writes it).
+- `--input` and `--dry-run` as for `set rule`; the report says `deleted` (or `would be deleted`).
+- Exit 0; 1 when there is no file (`CRLT1010E`), no such rule (`CRLT1011E`) or the file cannot be written (`CRLT1013E`).
+
 ## set policy, get policy
 
 - The fleet's parameter policies (clap `policy-lib`), for `check rules` and `correlate`: [`policies.md`](policies.md).
@@ -84,6 +137,14 @@ aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--outp
 | `CRLT1003W` | `{path}: {count} object(s) that are no event ({id, at, attrs}) skipped` |
 | `CRLT1004E` | `--now {value}: not an RFC 3339 time (e.g. 2026-11-25T12:00:00Z)` |
 | `CRLT1005E` | `{path}: the asset export does not read — {reason}` |
+| `CRLT1010E` | ``{path}: no rules file — `aoex crlt set rule --family {family} --name <rule> --rule <file>` writes the first rule`` |
+| `CRLT1011E` | `{path}: no rule named {name}` |
+| `CRLT1012E` | `{path}: the rule does not read — {reason}` |
+| `CRLT1013E` | `{path}: the rules file cannot be written — {reason}` |
+| `CRLT1014E` | `no rules file named — --family <family> (its $AO_HOME/config/<family>/correlation.yaml) or --file <path>` |
+| `CRLT1015W` | `{path}: written in its canonical form — the comments it had are not kept` |
+| `CRLT1016E` | `--before {before}: no other rule of that name in {path}` |
+| `CRLT1017E` | `--family {family}: not a family name (lower-case letters, digits, '-')` |
 
 - The catalog is `specs/msgs/messages.yaml`; the blocks 8000–8099 (policy) and 8120–8129 (dry run) are the fleet's.
 

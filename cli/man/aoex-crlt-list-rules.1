@@ -1,0 +1,38 @@
+.ie \n(.g .ds Aq \(aq
+.el .ds Aq '
+.TH aoex-crlt-list-rules 1  "aoex-crlt-list-rules " 
+.SH NAME
+aoex\-crlt\-list\-rules \- List the rules of a family\*(Aqs correlation rules file
+.SH SYNOPSIS
+\fBaoex\-crlt\-list\-rules\fR [\fB\-\-family\fR] [\fB\-\-file\fR] [\fB\-\-output\fR] [\fB\-h\fR|\fB\-\-help\fR] 
+.SH DESCRIPTION
+List the rules of a family\*(Aqs correlation rules file.
+.PP
+The rules in the order they take events (name, key, window, asset, match, …), the inhibitions, the enrichment and the changes — what `check rules` says of the file. Exit 1 when there is no file (CRLT1010E) or it does not hold (CRLT1001E).
+.SH OPTIONS
+.TP
+\fB\-\-family\fR \fI<FAMILY>\fR [default: ]
+The family whose rules file it is: `$AO_HOME/config/<family>/correlation.yaml` (moni, obsv, …); empty when \-\-file names the file
+.TP
+\fB\-\-file\fR \fI<FILE>\fR
+The rules file itself (a family\*(Aqs Results rules: `$AO_HOME/config/<family>/results\-correlation.yaml`); empty = the family\*(Aqs
+.TP
+\fB\-\-output\fR \fI<OUTPUT>\fR [default: text]
+JSON instead of text
+.br
+
+.br
+\fIPossible values:\fR
+.RS 14
+.IP \(bu 2
+text
+.IP \(bu 2
+json
+.RE
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help (see a summary with \*(Aq\-h\*(Aq)
+.SH EXTRA
+Examples:
+  aoex crlt list rules \-\-family moni
+  aoex crlt list rules \-\-file $AO_HOME/config/clap/results\-correlation.yaml \-\-output json
