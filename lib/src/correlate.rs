@@ -28,7 +28,8 @@
 //! presence — [`Test`]) and carry a CEL expression (`when`,
 //! [`crate::expr`]); clear (`resolve`: an OK event closes the correlated
 //! event); hold until a count (`min_count`); expect a follow-up
-//! (`expect`: absence reported as `missing`). A rules file may add
+//! (`expect`: absence reported as `missing`, or with `report: match` the
+//! sequence — A followed by B — reported as `matched`). A rules file may add
 //! inhibitions ([`Inhibit`]), enrichment from the asset register
 //! ([`Enrich`]) and change events as root candidates ([`Changes`]).
 //! [`Stats`] measures a result: compression and hits per rule.
@@ -279,9 +280,30 @@ impl WindowMode {
     }
 }
 
-/// An expectation (absence pattern): after the rule's event, an event
-/// matching `match` with the same key is due within `within`; when it does
-/// not come, the correlated event is reported (`missing`).
+/// What an expectation reports.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Report {
+    /// The absence: the follow-up did not come in time (`missing`).
+    #[default]
+    Missing,
+    /// The sequence: the follow-up came in time (`matched`); its absence
+    /// is nothing to say.
+    Match,
+}
+
+impl Report {
+    fn is_missing(&self) -> bool {
+        *self == Report::Missing
+    }
+}
+
+/// An expectation: after the rule's event, an event matching `match` with
+/// the same key is due within `within`. The absence pattern (`report:
+/// missing`, the default): when it does not come, the correlated event is
+/// reported (`missing`). The sequence pattern (`report: match`): when it
+/// comes in time — A followed by B within t — the correlated event is
+/// reported (`matched`); when it does not, nothing is said.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Expect {
     /// Which event is the follow-up (with the rule's key attributes).
@@ -290,6 +312,10 @@ pub struct Expect {
     /// How long after the first event of the key it is due.
     #[serde(with = "window_serde")]
     pub within: Duration,
+    /// What is reported: the follow-up's absence (`missing`, the default)
+    /// or its coming in time (`match`).
+    #[serde(default, skip_serializing_if = "Report::is_missing")]
+    pub report: Report,
 }
 
 /// One correlation rule.
@@ -428,6 +454,31 @@ pub struct Inhibit {
     pub equal: Vec<String>,
 }
 
+/// A silence — a maintenance window is one: from `from` until `until`
+/// (exclusive) an event matching `match` still correlates, but the
+/// correlated event it opens is not reported (`silenced_by` names the
+/// silence). When the silence ends and the correlated event is still open,
+/// it is reported then. An event that joins a correlated event already
+/// reported is a member like any other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Silence {
+    pub name: String,
+    #[serde(rename = "match")]
+    pub matches: BTreeMap<String, OneOrMany>,
+    pub from: DateTime<Utc>,
+    pub until: DateTime<Utc>,
+    /// Why (a change number, who asked for it).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub note: String,
+}
+
+impl Silence {
+    /// Does it hold at `at`?
+    pub fn active(&self, at: DateTime<Utc>) -> bool {
+        self.from <= at && at < self.until
+    }
+}
+
 /// Enrichment: before matching, each event gets the attributes of its
 /// asset from the asset register ([`Topology::attrs`]) — the asset named by
 /// the event's attribute `by`; only `fields` when given; an attribute the
@@ -468,6 +519,9 @@ pub struct RuleSet {
     pub rules: Vec<Rule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inhibit: Vec<Inhibit>,
+    /// Silences and maintenance windows ([`Silence`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub silences: Vec<Silence>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enrich: Option<Enrich>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -510,6 +564,24 @@ impl RuleSet {
             }
             for (k, t) in x.source.iter().chain(x.target.iter()) {
                 t.validate(&format!("inhibit {n}, {k}"))?;
+            }
+        }
+        let mut names = BTreeSet::new();
+        for x in &self.silences {
+            if x.name.trim().is_empty() {
+                return Err(crate::Error::Rules("a silence has no name".into()));
+            }
+            if !names.insert(x.name.as_str()) {
+                return Err(crate::Error::Rules(format!("silence '{}' is defined twice", x.name)));
+            }
+            if x.matches.is_empty() {
+                return Err(crate::Error::Rules(format!("silence '{}': a match is needed (which events it silences)", x.name)));
+            }
+            for (k, t) in &x.matches {
+                t.validate(&format!("silence '{}', {k}", x.name))?;
+            }
+            if x.until <= x.from {
+                return Err(crate::Error::Rules(format!("silence '{}': until must be after from", x.name)));
             }
         }
         if let Some(x) = &self.enrich {
@@ -725,6 +797,9 @@ pub enum CloseReason {
     Resolved,
     /// The expected follow-up came in time (nothing was reported).
     Fulfilled,
+    /// The follow-up of a sequence rule (`expect` with `report: match`)
+    /// did not come in time (nothing was reported).
+    NotFollowed,
 }
 
 /// One correlated event — what many events folded into.
@@ -785,10 +860,22 @@ pub struct Correlated {
     /// The expected follow-up did not come in time: reported.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing: bool,
+    /// Its rule reports the sequence (`expect` with `report: match`): held
+    /// until the follow-up comes, silent when it does not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sequence: bool,
+    /// The follow-up of a sequence rule came in time — A followed by B
+    /// within t: reported (the follow-up's id is in `resolutions`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub matched: bool,
     /// The correlated event whose source event inhibits this one: not
     /// reported until that one closes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inhibited_by: Option<String>,
+    /// The silence (or maintenance window) its opening event fell into:
+    /// not reported until that silence ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub silenced_by: Option<String>,
     /// The likeliest cause among the recent changes (a change event id).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
@@ -818,12 +905,15 @@ impl Correlated {
         }
     }
 
-    /// Reported to a notifier? Not while held or inhibited.
+    /// Reported to a notifier? Not while held, inhibited or silenced.
     pub fn reported(&self) -> bool {
-        !self.held && self.inhibited_by.is_none()
+        !self.held && self.inhibited_by.is_none() && self.silenced_by.is_none()
     }
 
     fn expiry_reason(&self) -> CloseReason {
+        if self.sequence && self.expect_until.is_some() {
+            return CloseReason::NotFollowed;
+        }
         match self.max_duration {
             Some(m) if self.expect_until.is_none() && self.first_seen + m < self.window_end() => CloseReason::MaxDuration,
             _ => CloseReason::Window,
@@ -902,12 +992,19 @@ pub struct Stats {
     pub held: usize,
     /// Inhibited by a source.
     pub inhibited: usize,
+    /// Silenced (a silence or maintenance window held when they ended or
+    /// at the result's clock).
+    #[serde(default)]
+    pub silenced: usize,
     /// Closed by clearing events.
     pub resolved: usize,
     /// Merged into a root.
     pub merged: usize,
     /// Missing follow-ups reported.
     pub missing: usize,
+    /// Sequences reported (A followed by B in time).
+    #[serde(default)]
+    pub matched: usize,
     /// Clearing and follow-up events received.
     pub clearing: usize,
     /// Per rule (`unmatched` included): events and correlated events.
@@ -935,8 +1032,10 @@ impl Stats {
             s.reported += usize::from(c.reported());
             s.held += usize::from(c.held);
             s.inhibited += usize::from(c.inhibited_by.is_some());
+            s.silenced += usize::from(c.silenced_by.is_some());
             s.resolved += usize::from(c.closed_by == Some(CloseReason::Resolved));
             s.missing += usize::from(c.missing);
+            s.matched += usize::from(c.matched);
             let r = s.per_rule.entry(c.rule.clone()).or_default();
             r.events += c.count;
             r.correlated += 1;
@@ -1036,7 +1135,19 @@ impl Correlator {
         let mut out = Vec::new();
         let mut gone = Vec::new();
         for mut c in std::mem::take(&mut self.open) {
-            if now > c.closes_at() && c.expect_until.is_some() && !c.missing {
+            // its silence ended while it was still open: reported (also when
+            // the clock comes here only after its own window — it was open
+            // when the silence ended, so a stream and a list agree)
+            if let Some(n) = c.silenced_by.clone() {
+                let until = self.rules.silences.iter().find(|s| s.name == n).map(|s| s.until);
+                if until.is_none_or(|u| u <= now && u <= c.closes_at()) {
+                    c.silenced_by = None;
+                    if c.reported() {
+                        out.push(Update::Opened(c.clone()));
+                    }
+                }
+            }
+            if now > c.closes_at() && c.expect_until.is_some() && !c.missing && !c.sequence {
                 c.missing = true;
                 c.held = false;
                 if c.reported() {
@@ -1123,7 +1234,10 @@ impl Correlator {
                 held: false,
                 expect_until: None,
                 missing: false,
+                sequence: false,
+                matched: false,
                 inhibited_by: None,
+                silenced_by: self.silence_of(&e),
                 cause: None,
                 changes: vec![],
             };
@@ -1192,7 +1306,10 @@ impl Correlator {
             held: false,
             expect_until: rule.expect.as_ref().map(|x| e.at + x.within),
             missing: false,
+            sequence: rule.expect.as_ref().is_some_and(|x| x.report == Report::Match),
+            matched: false,
             inhibited_by: inhibitor,
+            silenced_by: self.silence_of(&e),
             cause: None,
             changes: vec![],
         };
@@ -1307,6 +1424,11 @@ impl Correlator {
     }
 
     /// The open correlated event whose source inhibits this event, if any.
+    /// The first silence that holds at the event's time and matches it.
+    fn silence_of(&self, e: &Event) -> Option<String> {
+        self.rules.silences.iter().find(|s| s.active(e.at) && matches_all(&s.matches, e)).map(|s| s.name.clone())
+    }
+
     fn inhibitor_of(&self, e: &Event) -> Option<String> {
         self.rules.inhibit.iter().enumerate().find_map(|(i, x)| {
             if !matches_all(&x.target, e) || matches_all(&x.source, e) {
@@ -1357,6 +1479,18 @@ impl Correlator {
                 continue;
             }
             c.resolutions.push(e.id.clone());
+            // the sequence is complete — A followed by B in time: reported
+            // now; it stays open over its window (a further A joins it)
+            if follows && c.sequence {
+                c.matched = true;
+                c.held = false;
+                c.expect_until = None;
+                c.last_seen = c.last_seen.max(e.at);
+                if c.reported() {
+                    out.push(Update::Opened(c.clone()));
+                }
+                return true;
+            }
             let done = if follows {
                 Some(if c.missing { CloseReason::Resolved } else { CloseReason::Fulfilled })
             } else {
@@ -1805,6 +1939,86 @@ mod tests {
         // never comes: missing, then closes a window after it was due
         let out = correlate_with(&[start("s", 0, "j3")], &rules(y), &Topology::default(), Some(at(91)));
         assert!(out[0].missing && out[0].state == CorrState::Closed);
+    }
+
+    #[test]
+    fn a_sequence_is_reported_when_the_follow_up_comes_in_time() {
+        let y = "rules:\n  - name: brute\n    match: {msg: login-failed}\n    key: [user]\n    window: 10m\n    expect: {match: {msg: login-ok}, within: 5m, report: match}\n";
+        let fail = |id: &str, m: i64, user: &str| ev(id, m, &[("msg", "login-failed"), ("user", user)]);
+        let ok = |id: &str, m: i64, user: &str| ev(id, m, &[("msg", "login-ok"), ("user", user)]);
+        let rs = rules(y);
+        assert_eq!(rs.rules[0].expect.as_ref().unwrap().report, Report::Match);
+        // written back with its report; the absence form stays as it was written
+        assert!(rs.to_yaml().unwrap().contains("report: match"));
+        assert!(!rules("rules:\n  - name: b\n    match: {msg: started}\n    key: [job]\n    window: 1h\n    expect: {match: {msg: done}, within: 30m}\n").to_yaml().unwrap().contains("report"));
+        let mut c = Correlator::new(rs.clone());
+        // A alone: held, nothing said
+        assert!(c.push(fail("f1", 0, "ann")).is_empty());
+        assert!(c.push(fail("g1", 0, "bob")).is_empty());
+        assert!(c.push(fail("f2", 1, "ann")).is_empty());
+        // B in time: the sequence is reported once, with the follow-up's id
+        let u = c.push(ok("o1", 3, "ann"));
+        assert!(matches!(&u[..], [Update::Opened(x)] if x.matched && !x.held && !x.missing && x.count == 2 && x.resolutions == ["o1"] && x.key["user"] == "ann"), "{u:?}");
+        // a further A of the key joins the reported one while its window runs
+        assert!(matches!(&c.push(fail("f3", 4, "ann"))[..], [Update::Updated(x)] if x.count == 3));
+        // bob's B never comes: due at 5, closes silently
+        assert!(c.tick(at(6)).is_empty());
+        let all = c.all();
+        let bob = all.iter().find(|x| x.key["user"] == "bob").unwrap();
+        assert!(bob.held && !bob.matched && !bob.missing && bob.state == CorrState::Closed && bob.closed_by == Some(CloseReason::NotFollowed), "{bob:?}");
+        // a B after the time is no match: it passes through like any event
+        let u = c.push(ok("o2", 9, "bob"));
+        assert!(matches!(&u[..], [Update::Opened(x), ..] if x.rule == UNMATCHED), "{u:?}");
+        // the matched one closes with its window
+        let u = c.tick(at(30));
+        assert!(u.iter().any(|x| matches!(x, Update::Closed(k) if k.matched && k.closed_by == Some(CloseReason::Window))), "{u:?}");
+        // the statistics count it; the pure form agrees
+        let e = [fail("f1", 0, "ann"), fail("f2", 1, "ann"), fail("g1", 0, "bob"), ok("o1", 3, "ann"), fail("f3", 4, "ann"), ok("o2", 9, "bob")];
+        let pure = correlate_with(&e, &rs, &Topology::default(), Some(at(30)));
+        assert_eq!(pure, c.all());
+        let s = Stats::of(&pure);
+        assert_eq!((s.matched, s.missing, s.held), (1, 0, 1), "{s:?}");
+    }
+
+    // ── silences and maintenance windows (C13) ──
+
+    #[test]
+    fn a_silence_keeps_a_correlated_event_unreported_until_it_ends() {
+        let y = "rules:\n  - name: asset\n    key: [asset]\n    window: 30m\nsilences:\n  - name: db-maintenance\n    match: {asset: db1}\n    from: 2026-11-04T10:00:00Z\n    until: 2026-11-04T10:20:00Z\n    note: change 4711\n";
+        let rs = rules(y);
+        assert!(rs.to_yaml().unwrap().contains("db-maintenance"));
+        let mut c = Correlator::new(rs.clone());
+        // inside the window: correlated, not reported
+        assert!(c.push(ev("d1", 5, &[("asset", "db1")])).is_empty());
+        assert!(c.push(ev("d2", 6, &[("asset", "db1")])).is_empty());
+        assert_eq!(c.open()[0].silenced_by.as_deref(), Some("db-maintenance"));
+        // another asset is not silenced
+        assert!(matches!(&c.push(ev("w1", 7, &[("asset", "web1")]))[..], [Update::Opened(x)] if x.silenced_by.is_none()));
+        // the window ends and the problem is still there: reported now, once
+        let u = c.tick(at(20));
+        assert!(matches!(&u[..], [Update::Opened(x)] if x.key["asset"] == "db1" && x.count == 2 && x.silenced_by.is_none()), "{u:?}");
+        assert!(matches!(&c.push(ev("d3", 21, &[("asset", "db1")]))[..], [Update::Updated(x)] if x.count == 3));
+        // one that opens and closes inside the window is never reported, and counted
+        let quiet = "rules:\n  - name: asset\n    key: [asset]\n    window: 2m\nsilences:\n  - name: db-maintenance\n    match: {asset: db1}\n    from: 2026-11-04T10:00:00Z\n    until: 2026-11-04T10:20:00Z\n";
+        let out = correlate_with(&[ev("d1", 5, &[("asset", "db1")])], &rules(quiet), &Topology::default(), Some(at(30)));
+        assert!(out[0].state == CorrState::Closed && out[0].silenced_by.as_deref() == Some("db-maintenance") && !out[0].reported());
+        assert_eq!((Stats::of(&out).silenced, Stats::of(&out).reported), (1, 0));
+        // the clock comes back only after everything closed: it was open when the silence ended, so it was reported
+        let late = correlate_with(&[ev("d1", 5, &[("asset", "db1")])], &rs, &Topology::default(), Some(at(120)));
+        assert!(late[0].state == CorrState::Closed && late[0].silenced_by.is_none() && late[0].reported());
+        // an event after the window is reported at once; the pure form agrees with the stream
+        assert!(matches!(&Correlator::new(rs.clone()).push(ev("d9", 20, &[("asset", "db1")]))[..], [Update::Opened(x)] if x.silenced_by.is_none()));
+        let e = [ev("d1", 5, &[("asset", "db1")]), ev("d2", 6, &[("asset", "db1")]), ev("w1", 7, &[("asset", "web1")]), ev("d3", 21, &[("asset", "db1")])];
+        assert_eq!(correlate_with(&e, &rs, &Topology::default(), Some(at(21))), c.all());
+    }
+
+    #[test]
+    fn a_silence_that_does_not_hold_is_refused() {
+        let bad = |y: &str| RuleSet::from_yaml(&format!("rules:\n  - name: a\n    key: [x]\n    window: 5m\nsilences:\n{y}")).unwrap_err().to_string();
+        assert!(bad("  - {name: s, match: {}, from: 2026-11-04T10:00:00Z, until: 2026-11-04T11:00:00Z}\n").contains("a match is needed"));
+        assert!(bad("  - {name: s, match: {x: \"1\"}, from: 2026-11-04T11:00:00Z, until: 2026-11-04T10:00:00Z}\n").contains("until must be after from"));
+        assert!(bad("  - {name: s, match: {x: \"1\"}, from: 2026-11-04T10:00:00Z, until: 2026-11-04T11:00:00Z}\n  - {name: s, match: {x: \"2\"}, from: 2026-11-04T10:00:00Z, until: 2026-11-04T11:00:00Z}\n").contains("defined twice"));
+        assert!(bad("  - {name: '', match: {x: \"1\"}, from: 2026-11-04T10:00:00Z, until: 2026-11-04T11:00:00Z}\n").contains("no name"));
     }
 
     // ── inhibit (C12) ──

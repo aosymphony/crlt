@@ -1,0 +1,62 @@
+# AO workflow — scenario: correlate-silences
+#
+# SILENCES AND MAINTENANCE WINDOWS IN THE RULES FILE: a `silences` entry
+# holds from `from` until `until`; an event that matches it still
+# correlates, but the correlated event it opens is not reported
+# (`silenced_by`). When the silence ends and the correlated event is still
+# open, it is reported; one that opened and closed inside the silence stays
+# unreported and is counted. An event after the silence is reported at once.
+# `check rules` lists the silences; a silence whose `until` is not after its
+# `from` makes the file not hold. Nothing is written.
+name: correlate-silences
+description: |-
+  Scenario: crlt correlate with silences — a database's alerts inside a maintenance window are correlated and not reported (silenced_by), reported once the window has ended while they are still open, never when they closed inside it; another asset is reported at once; check rules lists the silence and refuses one that ends before it starts (CRLT1001E).
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, the events and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: a-maintenance-window-in-the-rules
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: asset\n    key: [asset]\n    window: 30m\nsilences:\n  - name: db-maintenance\n    match: { asset: db1 }\n    from: 2026-11-25T02:00:00Z\n    until: 2026-11-25T02:20:00Z\n    note: change 4711\n' > "${WORK}/rules.yaml";
+    aoex crlt check rules --rules "${WORK}/rules.yaml" > "${WORK}/check.txt";
+    grep -q 'silence db-maintenance: match asset  from 2026-11-25T02:00:00Z until 2026-11-25T02:20:00Z' "${WORK}/check.txt";
+    aoex crlt check rules --rules "${WORK}/rules.yaml" --output json > "${WORK}/check.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); s=v["silences"]; assert len(s)==1 and s[0]["name"]=="db-maintenance" and s[0]["match"]==["asset"] and s[0]["note"]=="change 4711", v' "${WORK}/check.json";
+    printf 'rules:\n  - name: asset\n    key: [asset]\n    window: 30m\nsilences:\n  - name: backwards\n    match: { asset: db1 }\n    from: 2026-11-25T03:00:00Z\n    until: 2026-11-25T02:00:00Z\n' > "${WORK}/bad.yaml";
+    rc=0; aoex crlt check rules --rules "${WORK}/bad.yaml" 2> "${WORK}/bad.err" > /dev/null || rc=$?;
+    test "$rc" -eq 1; grep -q '^CRLT1001E' "${WORK}/bad.err"; grep -q 'until must be after from' "${WORK}/bad.err"
+- name: silenced-until-the-window-ends
+  depends_on: [a-maintenance-window-in-the-rules]
+  command: >-
+    set -e;
+    { printf '{"id": "db-1", "at": "2026-11-25T02:05:00Z", "attrs": {"asset": "db1"}}\n';
+    printf '{"id": "db-2", "at": "2026-11-25T02:06:00Z", "attrs": {"asset": "db1"}}\n';
+    printf '{"id": "web-1", "at": "2026-11-25T02:07:00Z", "attrs": {"asset": "web1"}}\n'; } > "${WORK}/events.jsonl";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/events.jsonl" --now 2026-11-25T02:10:00Z --output json > "${WORK}/during.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["asset"]: x for x in v["correlated"]};
+    assert by["db1"]["silenced_by"]=="db-maintenance" and by["db1"]["count"]==2 and by["db1"]["state"]=="open", by["db1"];
+    assert "silenced_by" not in by["web1"], by["web1"];
+    assert v["stats"]["silenced"]==1 and v["stats"]["reported"]==1, v["stats"]' "${WORK}/during.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/events.jsonl" --now 2026-11-25T02:10:00Z > "${WORK}/during.txt";
+    grep -q 'silenced by db-maintenance' "${WORK}/during.txt";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/events.jsonl" --now 2026-11-25T02:25:00Z --output json > "${WORK}/after.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["asset"]: x for x in v["correlated"]};
+    assert "silenced_by" not in by["db1"] and by["db1"]["state"]=="open", by["db1"];
+    assert v["stats"]["silenced"]==0 and v["stats"]["reported"]==2, v["stats"]' "${WORK}/after.json";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/events.jsonl" --now 2026-11-25T04:00:00Z --output json > "${WORK}/late.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["asset"]: x for x in v["correlated"]};
+    assert "silenced_by" not in by["db1"] and by["db1"]["state"]=="closed", by["db1"]' "${WORK}/late.json";
+    printf '{"id": "db-9", "at": "2026-11-25T02:20:00Z", "attrs": {"asset": "db1"}}\n' > "${WORK}/after-window.jsonl";
+    aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/after-window.jsonl" --output json > "${WORK}/after-window.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); assert "silenced_by" not in v["correlated"][0] and v["stats"]["reported"]==1, v' "${WORK}/after-window.json"
+edges:
+- from: a-maintenance-window-in-the-rules
+  to: silenced-until-the-window-ends

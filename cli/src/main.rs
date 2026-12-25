@@ -529,7 +529,7 @@ fn check_rules_report(path: &Path, set: &RuleSet) -> Report {
                 o.insert("min_count".into(), json!(n));
             }
             if let Some(x) = &r.expect {
-                o.insert("expect".into(), json!({ "match": x.matches.keys().collect::<Vec<_>>(), "within": format_window(x.within) }));
+                o.insert("expect".into(), json!({ "match": x.matches.keys().collect::<Vec<_>>(), "within": format_window(x.within), "report": x.report }));
             }
             v
         })
@@ -559,7 +559,7 @@ fn check_rules_report(path: &Path, set: &RuleSet) -> Report {
             text.push_str(&format!("  min_count {n}"));
         }
         if let Some(x) = &r.expect {
-            text.push_str(&format!("  expect {} within {}", x.matches.keys().cloned().collect::<Vec<_>>().join(", "), format_window(x.within)));
+            text.push_str(&format!("  expect {} within {}{}", x.matches.keys().cloned().collect::<Vec<_>>().join(", "), format_window(x.within), if x.report == crlt_lib::correlate::Report::Match { " (report the match)" } else { "" }));
         }
     }
     for (i, x) in set.inhibit.iter().enumerate() {
@@ -571,6 +571,9 @@ fn check_rules_report(path: &Path, set: &RuleSet) -> Report {
             x.equal.join(", ")
         ));
     }
+    for x in &set.silences {
+        text.push_str(&format!("\n  silence {}: match {}  from {} until {}", x.name, x.matches.keys().cloned().collect::<Vec<_>>().join(", "), x.from.to_rfc3339_opts(chrono::SecondsFormat::Secs, true), x.until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)));
+    }
     if let Some(x) = &set.enrich {
         text.push_str(&format!("\n  enrich by {}  fields [{}]", x.by, if x.fields.is_empty() { "all".to_string() } else { x.fields.join(", ") }));
     }
@@ -580,6 +583,9 @@ fn check_rules_report(path: &Path, set: &RuleSet) -> Report {
     let mut j = json!({ "file": path.display().to_string(), "valid": true, "rules": rules });
     if !set.inhibit.is_empty() {
         j["inhibit"] = json!(set.inhibit.iter().map(|x| json!({ "name": x.name, "source": x.source.keys().collect::<Vec<_>>(), "target": x.target.keys().collect::<Vec<_>>(), "equal": x.equal })).collect::<Vec<_>>());
+    }
+    if !set.silences.is_empty() {
+        j["silences"] = json!(set.silences.iter().map(|x| json!({ "name": x.name, "match": x.matches.keys().collect::<Vec<_>>(), "from": x.from, "until": x.until, "note": x.note })).collect::<Vec<_>>());
     }
     if let Some(x) = &set.enrich {
         j["enrich"] = json!({ "by": x.by, "fields": x.fields });
@@ -622,8 +628,14 @@ fn correlate_report(out: &[Correlated], events: usize, skipped: usize) -> Report
         if c.held {
             text.push_str("  held");
         }
+        if c.matched {
+            text.push_str("  matched sequence");
+        }
         if c.missing {
             text.push_str("  missing follow-up");
+        }
+        if let Some(s) = &c.silenced_by {
+            text.push_str(&format!("  silenced by {s}"));
         }
         if let Some(i) = &c.inhibited_by {
             text.push_str(&format!("  inhibited by {i}"));

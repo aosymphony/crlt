@@ -6,10 +6,14 @@
 # reported. A rule with `expect` waits for a follow-up: a backup that starts
 # and finishes within 30 minutes is fulfilled and never reported; one whose
 # finish does not come is reported as `missing` once `--now` passes the due
-# time; one that finishes late is closed `resolved`. Nothing is written.
+# time; one that finishes late is closed `resolved`. A rule whose `expect`
+# has `report: match` is the sequence pattern: failed logins followed by a
+# successful one of the same user within five minutes are reported as
+# `matched`; without the follow-up, or with a late one, nothing is said.
+# Nothing is written.
 name: correlate-patterns
 description: |-
-  Scenario: crlt correlate — min_count holds a correlated event until its threshold; expect reports a backup whose finish did not come within 30 minutes (missing), a fulfilled one stays silent, a late finish resolves.
+  Scenario: crlt correlate — min_count holds a correlated event until its threshold; expect reports a backup whose finish did not come within 30 minutes (missing), a fulfilled one stays silent, a late finish resolves; expect with report: match reports the sequence (failed logins followed by a successful one in time) and stays silent without the follow-up.
 runner: shell
 variables:
   WORK: ''   # the scratch for the rules, the events and captures. Required.
@@ -53,8 +57,31 @@ tasks:
     assert v["stats"]["missing"]==2, v["stats"]' "${WORK}/expect.json";
     grep -v done-j3 "${WORK}/backups.jsonl" | aoex crlt correlate --rules "${WORK}/expect.yaml" --input - --now 2026-11-25T01:10:00Z --output json > "${WORK}/early.json";
     python3 -c 'import json,sys; c=[x for x in json.load(open(sys.argv[1]))["correlated"] if x["rule"]=="backup"]; assert not any(x.get("missing") for x in c), c' "${WORK}/early.json"
+- name: a-sequence-is-reported-when-the-follow-up-comes
+  depends_on: [a-missing-follow-up-is-reported]
+  command: >-
+    set -e;
+    printf 'rules:\n  - name: break-in\n    match: { msg: login-failed }\n    key: [user]\n    window: 10m\n    expect:\n      match: { msg: login-ok }\n      within: 5m\n      report: match\n' > "${WORK}/seq.yaml";
+    aoex crlt check rules --rules "${WORK}/seq.yaml" > "${WORK}/seq-check.txt";
+    grep -q 'expect msg within 5m (report the match)' "${WORK}/seq-check.txt";
+    { for m in 00 01; do printf '{"id": "fail-ann-%s", "at": "2026-11-25T03:%s:00Z", "attrs": {"msg": "login-failed", "user": "ann"}}\n' "$m" "$m"; done;
+    printf '{"id": "ok-ann", "at": "2026-11-25T03:03:00Z", "attrs": {"msg": "login-ok", "user": "ann"}}\n';
+    printf '{"id": "fail-bob", "at": "2026-11-25T03:00:00Z", "attrs": {"msg": "login-failed", "user": "bob"}}\n';
+    printf '{"id": "fail-cy", "at": "2026-11-25T03:00:00Z", "attrs": {"msg": "login-failed", "user": "cy"}}\n';
+    printf '{"id": "ok-cy", "at": "2026-11-25T03:08:00Z", "attrs": {"msg": "login-ok", "user": "cy"}}\n'; } > "${WORK}/seq.jsonl";
+    aoex crlt correlate --rules "${WORK}/seq.yaml" --input "${WORK}/seq.jsonl" --now 2026-11-25T03:09:00Z --output json > "${WORK}/seq.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["user"]: x for x in v["correlated"] if x["rule"]=="break-in"};
+    a=by["ann"]; assert a["matched"] is True and "held" not in a and "missing" not in a and a["count"]==2 and a["resolutions"]==["ok-ann"] and a["state"]=="open", a;
+    b=by["bob"]; assert b["held"] is True and "matched" not in b and b["closed_by"]=="not_followed", b;
+    c=by["cy"]; assert c["held"] is True and "matched" not in c and c["closed_by"]=="not_followed", c;
+    assert any(x["rule"]=="unmatched" and x["members"]==["ok-cy"] for x in v["correlated"]), "the late follow-up is an event like any other";
+    assert v["stats"]["matched"]==1 and v["stats"]["missing"]==0, v["stats"]' "${WORK}/seq.json";
+    aoex crlt correlate --rules "${WORK}/seq.yaml" --input "${WORK}/seq.jsonl" --now 2026-11-25T03:09:00Z > "${WORK}/seq.txt";
+    grep -q 'matched sequence' "${WORK}/seq.txt"; test "$(grep -c 'matched sequence' "${WORK}/seq.txt")" -eq 1
 edges:
 - from: logins-and-backups
   to: below-the-threshold-it-is-held
 - from: below-the-threshold-it-is-held
   to: a-missing-follow-up-is-reported
+- from: a-missing-follow-up-is-reported
+  to: a-sequence-is-reported-when-the-follow-up-comes
