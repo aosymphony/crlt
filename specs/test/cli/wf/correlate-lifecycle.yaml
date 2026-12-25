@@ -1,0 +1,73 @@
+# AO workflow — scenario: correlate-lifecycle
+#
+# HOW A CORRELATED EVENT ENDS: a flap of three failures and their OK — the
+# rule's `resolve` names the clearing state, so the OK closes the correlated
+# event at once (`closed_by: resolved`), long before its window; the next
+# failure opens a new one, its OK closes that too. A storm of two hours, an
+# event a minute, under a rule with `max_duration: 30m` is cut into four
+# correlated events (the first three `closed_by: max_duration`); without
+# `max_duration` it stays one. `mode: fixed` counts the window from the first
+# member. Every result carries the statistics: events in, correlated events
+# out, the compression ratio and the hits per rule. Nothing is written.
+name: correlate-lifecycle
+description: |-
+  Scenario: crlt correlate — a clearing event closes the correlated event before its window (resolve), max_duration cuts a 2-hour storm into 4, fixed windows count from the first member, the statistics say the compression per rule.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, the events and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: a-flap-and-a-storm
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: check\n    match: { state: fail }\n    key: [check, host]\n    window: 30m\n    resolve: { state: [ok, resolved] }\n' > "${WORK}/resolve.yaml";
+    printf '{"id": "f1", "at": "2026-11-25T10:00:00Z", "attrs": {"check": "disk", "host": "h1", "state": "fail"}}\n{"id": "f2", "at": "2026-11-25T10:01:00Z", "attrs": {"check": "disk", "host": "h1", "state": "fail"}}\n{"id": "f3", "at": "2026-11-25T10:02:00Z", "attrs": {"check": "disk", "host": "h1", "state": "fail"}}\n{"id": "ok1", "at": "2026-11-25T10:03:00Z", "attrs": {"check": "disk", "host": "h1", "state": "ok"}}\n{"id": "f4", "at": "2026-11-25T10:05:00Z", "attrs": {"check": "disk", "host": "h1", "state": "fail"}}\n{"id": "ok2", "at": "2026-11-25T10:06:00Z", "attrs": {"check": "disk", "host": "h1", "state": "resolved"}}\n' > "${WORK}/flap.jsonl";
+    printf 'rules:\n  - name: storm\n    key: [msg_id]\n    window: 10m\n    max_duration: 30m\n' > "${WORK}/max.yaml";
+    printf 'rules:\n  - name: storm\n    key: [msg_id]\n    window: 10m\n' > "${WORK}/plain.yaml";
+    printf 'rules:\n  - name: storm\n    key: [msg_id]\n    window: 9m\n    mode: fixed\n' > "${WORK}/fixed.yaml";
+    python3 -c 'import json,datetime as d; t=d.datetime(2026,11,25,10,0,tzinfo=d.timezone.utc);
+    print("\n".join(json.dumps({"id":"s-%03d" % i,"at":(t+d.timedelta(minutes=i)).isoformat().replace("+00:00","Z"),"attrs":{"msg_id":"NETW2001E"}}) for i in range(120)))' > "${WORK}/storm.jsonl"
+- name: the-ok-closes-the-correlated-event
+  depends_on: [a-flap-and-a-storm]
+  command: >-
+    set -e;
+    aoex crlt check rules --rules "${WORK}/resolve.yaml" | grep -q 'resolve state$';
+    aoex crlt correlate --rules "${WORK}/resolve.yaml" --input "${WORK}/flap.jsonl" --output json > "${WORK}/flap.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["correlated"]; assert len(c)==2, c;
+    assert c[0]["members"]==["f1","f2","f3"] and c[0]["state"]=="closed" and c[0]["closed_by"]=="resolved" and c[0]["resolutions"]==["ok1"], c[0];
+    assert c[1]["members"]==["f4"] and c[1]["closed_by"]=="resolved" and c[1]["resolutions"]==["ok2"], c[1];
+    s=v["stats"]; assert s["events"]==4 and s["correlated"]==2 and s["resolved"]==2 and s["clearing"]==2 and s["ratio"]==2.0, s' "${WORK}/flap.json";
+    aoex crlt correlate --rules "${WORK}/resolve.yaml" --input "${WORK}/flap.jsonl" > "${WORK}/flap.txt";
+    grep -q 'count 3 .* closed by resolved' "${WORK}/flap.txt"; grep -q '^compression 2:1 — check 4 → 2$' "${WORK}/flap.txt"
+- name: max-duration-cuts-the-storm
+  depends_on: [the-ok-closes-the-correlated-event]
+  command: >-
+    set -e;
+    aoex crlt correlate --rules "${WORK}/max.yaml" --input "${WORK}/storm.jsonl" --output json > "${WORK}/max.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); c=v["correlated"]; assert len(c)==4, [x["count"] for x in c];
+    assert [x["count"] for x in c]==[31,31,31,27], [x["count"] for x in c];
+    assert all(x["closed_by"]=="max_duration" for x in c[:3]) and c[3]["state"]=="open" and c[0]["max_duration"]=="30m", c[0];
+    assert v["stats"]["ratio"]==30.0 and v["stats"]["per_rule"]["storm"]=={"events":120,"correlated":4}, v["stats"]' "${WORK}/max.json";
+    aoex crlt correlate --rules "${WORK}/plain.yaml" --input "${WORK}/storm.jsonl" --output json > "${WORK}/plain.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert len(c)==1 and c[0]["count"]==120, len(c)' "${WORK}/plain.json"
+- name: a-fixed-window-counts-from-the-first
+  depends_on: [max-duration-cuts-the-storm]
+  command: >-
+    set -e;
+    aoex crlt check rules --rules "${WORK}/fixed.yaml" | grep -q 'window 9m fixed';
+    aoex crlt correlate --rules "${WORK}/fixed.yaml" --input "${WORK}/storm.jsonl" --output json > "${WORK}/fixed.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; assert len(c)==12 and all(x["count"]==10 for x in c), [x["count"] for x in c];
+    assert c[0]["mode"]=="fixed" and c[0]["closed_by"]=="window", c[0]' "${WORK}/fixed.json"
+edges:
+- from: a-flap-and-a-storm
+  to: the-ok-closes-the-correlated-event
+- from: the-ok-closes-the-correlated-event
+  to: max-duration-cuts-the-storm
+- from: max-duration-cuts-the-storm
+  to: a-fixed-window-counts-from-the-first

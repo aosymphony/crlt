@@ -6,8 +6,8 @@ kind: architecture
 
 Many events that are the same become ONE correlated event.
 
-- It is the one correlator of the fleet: moni groups its problems with it, prbl its occurrences, obsv its alerts and message records (`aoex obsv alert correlate`), the workflow engine its failure notices, the Results view and the failure e-mail read its output.
-- It is a library (`crlt-lib`, module `crlt_lib::correlate`), no daemon: pure functions over an event list plus an incremental form for streams.
+- It is the one correlator of the fleet: moni groups its problems with it, prbl its occurrences, obsv its alerts and message records (`aoex obsv correlate alerts`), the workflow engine its failure notices, the Results view and the failure e-mail read its output.
+- It is a library (`crlt-lib`, modules `crlt_lib::correlate` and `crlt_lib::expr`), no daemon: pure functions over an event list plus an incremental form for streams.
 - msgh re-exports it as `msgh_lib::correlate` for one release, so its callers build unchanged; new code names `crlt_lib::correlate`.
 - `aoex crlt check rules` checks a rules file, `aoex crlt correlate` folds an event file offline ([`commands.md`](commands.md)).
 
@@ -31,17 +31,25 @@ A family turns its own objects into events: moni a problem, obsv an alert-manage
 
 ## The rule
 
-A rules file is `{rules: [Rule]}`.
+A rules file is `{rules: [Rule], inhibit, enrich, changes}`; only `rules` is required.
 
 The first rule that takes an event correlates it.
 
 | field | required | meaning |
 |---|---|---|
 | `name` | yes | the rule's name; unique; part of every correlated id; `unmatched` is reserved |
-| `match` | no | attribute → value or list of values (`*` = any value, attribute present); empty = every event |
+| `match` | no | attribute → value, list of values (`*` = any value, attribute present) or a test (below); empty = every event |
+| `when` | no | a CEL expression the event must make `true` as well (below) |
 | `key` | yes (or `asset`) | the attributes that make events the same; an event lacking one is not taken by this rule |
 | `window` | yes | how long events fold together: `90s`, `10m`, `1h`, `1d`, `2w` or plain seconds |
+| `mode` | no | `sliding` (default): the window runs from the last member; `fixed`: from the first member |
+| `max_duration` | no | the longest a correlated event stays open, whatever joins it: a storm that never pauses is cut into successive correlated events |
 | `asset` | no | the attribute that names the event's asset; it joins the key and turns on root/symptom folding |
+| `resolve` | no | which events clear (attribute → value, list or test, e.g. `{state: [ok, resolved]}`); the rule never takes a clearing event |
+| `min_count` | no | the correlated event is held (not reported) until it has this many members |
+| `expect` | no | `{match, within}`: the follow-up due after the rule's event; when it does not come, the correlated event is reported `missing` |
+
+Every field but `name`, `key` (or `asset`) and `window` is optional and changes nothing when absent.
 
 Example:
 
@@ -61,20 +69,132 @@ rules:
 
 An event no rule takes passes through as a correlated event of one member, rule `unmatched`, closed at once.
 
-## The window — sliding
+## Match tests
 
-- An event joins the open correlated event of its key when it arrives at most `window` after that event's `last_seen`.
-- A correlated event closes when more than `window` has passed since its `last_seen` with no new member.
-- The next event of the key then opens a new correlated event.
-- A storm that never pauses for a whole window stays one correlated event.
+A `match` entry may be a test instead of a value or a list; every part given must hold:
+
+| part | holds when |
+|---|---|
+| `re` | the value matches the regular expression (Rust `regex` syntax, unanchored: `^…$` anchors) |
+| `not` | the value is not this value, not one of this list, or does not pass this test |
+| `gt` · `ge` · `lt` · `le` | the value reads as a number and compares so |
+| `exists` | `true`: the attribute is present; `false`: it is absent |
+
+- A missing attribute passes only `exists: false` and `not`.
+- An unknown part, an empty test or a bad regular expression makes the file not hold (CRLT1001E).
+
+```yaml
+match:
+  host: { re: '^web[0-9]+$' }
+  env: { not: [test, dev] }
+  latency_ms: { gt: 500, le: 10000 }
+  ticket: { exists: false }
+```
+
+## Expressions — `when`
+
+`when` is an expression in a subset of CEL (the Common Expression Language), compiled when the rules file is read.
+
+| element | forms |
+|---|---|
+| values | strings `'…'` or `"…"`, numbers, `true`, `false`, `null`, lists `[a, b]` |
+| attributes | `attrs.name`, `attrs["name-with-dashes"]`, or the bare name; a missing attribute is `null` |
+| operators | `==` `!=` `<` `<=` `>` `>=` `in` `!` `&&` `||`, parentheses |
+| functions | `has(attrs.x)`, `size(x)`, `int(x)`, `double(x)`, `string(x)` |
+| methods | `x.startsWith(s)`, `x.endsWith(s)`, `x.contains(s)`, `x.matches('regex')` (a literal pattern), `x.size()` |
+
+- Attributes are strings; a string compares numerically with a number when it reads as one.
+- An expression that cannot be evaluated for an event is not `true`; `&&` and `||` absorb that when the other side decides.
+- An expression that does not compile makes the file not hold (CRLT1001E).
+
+```yaml
+- name: slow-production
+  when: 'int(attrs.latency_ms) > 500 && !(env in ["test", "dev"]) && host.matches("^web")'
+  key: [service]
+  window: 10m
+```
+
+## The window
+
+- Sliding (default): an event joins the open correlated event of its key when it arrives at most `window` after that event's `last_seen`; the correlated event closes when more than `window` has passed since its `last_seen` with no new member.
+- Fixed (`mode: fixed`): the correlated event closes `window` after its `first_seen`, whatever joins it.
+- `max_duration`: the correlated event closes at `first_seen + max_duration` at the latest (`closed_by: max_duration`); a storm that never pauses becomes successive correlated events.
+- Without `max_duration`, a storm that never pauses for a whole sliding window stays one correlated event.
+- The next event of the key after a close opens a new correlated event.
 - The clock is the latest time the correlator saw: event times, or `tick(now)`.
+
+## Clearing — `resolve`
+
+- An event that matches a rule's `resolve` and has the rule's key attributes is a clearing event of that rule; the rule never takes it.
+- It clears its subject in the open correlated event of its key: the key itself, or, for a rule with `asset`, its asset — also when that asset is the root or a symptom of an open correlated event of the rule.
+- The correlated event closes when every subject is cleared — its key, or its root asset and every symptom — `closed_by: resolved`, long before its window.
+- Until then it is updated: `resolved` lists the cleared subjects, `resolutions` the clearing events.
+- A clearing event with nothing open to clear correlates like any other event (usually it passes through as `unmatched`).
+
+## Thresholds and absence — `min_count`, `expect`
+
+- `min_count: N`: the correlated event is `held` — kept, but not reported (no update) — until it has N members; then it is reported (`opened`). Held when its window closes, it closes silently and stays in the result with `held`.
+- `expect: {match, within}`: a correlated event of the rule waits for a follow-up — an event matching `expect.match` with the same key — due `within` after its first member; it is held meanwhile.
+- The follow-up in time closes it silently (`closed_by: fulfilled`).
+- The follow-up overdue: it is reported (`opened`) with `missing: true` and stays open one `window` after it was due; a late follow-up closes it (`closed_by: resolved`).
+- `expect` and `resolve` exclude each other in one rule (the follow-up is the clearing event).
+
+## Inhibition — `inhibit`
+
+A rules file may list inhibitions (Alertmanager's `inhibit_rules`):
+
+```yaml
+inhibit:
+  - name: switch-down
+    source: { alertname: SwitchDown }
+    target: { alertname: [PortDown, LinkFlap] }
+    equal: [device]
+```
+
+- While an open correlated event holds a `source` event, an event matching `target` with the same values of the `equal` attributes (a missing attribute is the empty value) is inhibited.
+- It still correlates; the correlated event it opens carries `inhibited_by` (the source's correlated id) and is not reported.
+- When the source's correlated event closes, the inhibited ones still open are released and reported (`opened`).
+- An event that matches both source and target is not inhibited by that inhibition; a source event must be taken by a rule.
+
+## Enrichment — `enrich`
+
+```yaml
+enrich: { by: asset, fields: [service, site] }
+```
+
+- Before matching, each event gets the attributes of the asset its `by` attribute names, from the asset register: the export's fields and labels (`aoex crlt correlate --assets`, `Topology::attrs` in the library).
+- Only `fields` when given; an attribute the event has already is never overwritten.
+- Rules then match and key on the added attributes (`key: [service]`).
+
+## Changes as causes — `changes`
+
+```yaml
+changes: { match: { kind: change }, asset: asset, lookback: 1h }
+```
+
+- An event matching `changes.match` is a change (a deployment, a configuration change) on the asset its `asset` attribute names (default `asset`); it correlates like any other event besides.
+- A correlated event that opens on an asset gets the changes of the `lookback` before it on that asset or on an asset it depends on as `changes` — the same asset first, then upstream, the latest first — and the first as its `cause`.
+
+## Statistics
+
+`Stats::of(correlated)` (and `Correlator::stats()`, and `stats` in `aoex crlt correlate --output json`) measures a result:
+
+| field | meaning |
+|---|---|
+| `events` | member events (each event counted once; clearing events apart) |
+| `correlated` | correlated events (merged ones live in their root and are not counted) |
+| `ratio` | `events / correlated`, two decimals — the compression |
+| `reported` · `held` · `inhibited` | correlated events reported, held, inhibited |
+| `resolved` · `merged` · `missing` | closed by clearing events, merged into a root, missing follow-ups |
+| `clearing` | clearing and follow-up events received |
+| `per_rule` | per rule (`unmatched` included): `events` and `correlated` — the hits per rule |
 
 ## Root and symptom
 
 A rule with `asset` folds by dependency.
 
 - The dependencies are a `Topology`: asset → the assets it depends on (upstream), walked transitively and cycle-safe.
-- The fleet's source of dependencies is the asset-register export of discovery: ao-disc's asset graph exports `AssetRow {identity, kind, labels, depends_on}`; moni and obsv read that export (`--assets`) and hand its edges to the correlator.
+- The fleet's source of dependencies is the asset-register export of discovery: disc's asset graph exports `AssetRow {identity, kind, labels, depends_on}`; moni and obsv read that export (`--assets`) and hand its edges to the correlator.
 - An event on an asset that depends on an asset with an open correlated event of the same rule joins that one; its asset is listed in `symptoms` and the correlated event's `root` names the upstream asset.
 - When the upstream asset's event comes later, the open correlated events of the dependent assets are merged into the new one: they close with `merged_into` naming it, their members are its members.
 - Without a topology a rule with `asset` simply keys on the asset.
@@ -93,8 +213,17 @@ A rule with `asset` folds by dependency.
 | `root` | the root asset, set when dependent assets were folded under it |
 | `symptoms` | the dependent assets folded under `root` |
 | `state` | `open` (its window runs) or `closed` |
-| `window` | its rule's window; it closes at `last_seen + window` |
+| `window` | its rule's window; it closes at `last_seen + window` (sliding) or `first_seen + window` (fixed), at most `first_seen + max_duration` |
 | `merged_into` | set on one merged into a root's correlated event |
+| `mode` · `max_duration` | its rule's window mode (absent = sliding) and maximum duration |
+| `closed_by` | why it closed: `window`, `max_duration`, `merged`, `resolved`, `fulfilled` (absent while open and on a pass-through) |
+| `resolved` · `resolutions` | the subjects cleared, the clearing (or follow-up) events received |
+| `held` | not reported: below `min_count`, or its expectation not due |
+| `expect_until` · `missing` | when the follow-up is due; `true` once it is overdue (reported) |
+| `inhibited_by` | the correlated event whose source inhibits it |
+| `cause` · `changes` | the likeliest change, every change of the lookback ranked |
+
+Every field from `mode` on is absent when it is empty or default: a rule without the new fields gives the shape it always gave.
 
 JSON:
 
@@ -122,6 +251,12 @@ JSON:
 | `RuleSet::with_window(d)` | the same rules with every window set to `d` (a `--window` flag) |
 | `parse_window` / `format_window` | `10m` ↔ a duration |
 | `Topology::new(edges)` | asset → depends-on edges |
+| `Topology::with_attrs(asset, attrs)` | an asset's own attributes, for `enrich` |
+| `Rule::takes(event)` · `clears` · `follows` | does the rule take the event; is it a clearing event; the expected follow-up |
+| `matches_all(match, event)` | does every test of a match map hold |
+| `expr::Expr::parse` / `eval` | compile and evaluate a `when` expression |
+| `RuleSet::to_yaml` | the rules file written back (reads back the same) |
+| `Stats::of(correlated)` / `Correlator::stats()` | the statistics of a result |
 | `correlate(events, rules) -> Vec<Correlated>` | the pure form, no topology; the clock ends at the latest event |
 | `correlate_with(events, rules, topology, now) -> Vec<Correlated>` | the pure form with topology and an optional `now` that closes expired windows |
 | `membership(correlated)` | event id → the correlated id it belongs to (merged ones resolved) |
@@ -141,9 +276,11 @@ JSON:
 
 | update | when | a notifier |
 |---|---|---|
-| `opened` | a new correlated event | sends the one notification |
-| `updated` | a member joined an open one | updates what it sent (count, last seen, members) |
-| `closed` | its window passed, or it was merged into a root (`merged_into`) | marks it closed |
+| `opened` | a new correlated event; a held one reaching `min_count`; a missing follow-up; an inhibited one released | sends the one notification |
+| `updated` | a member joined an open one, or a subject of it was cleared | updates what it sent (count, last seen, members) |
+| `closed` | its window or maximum duration passed, it was cleared, or merged into a root (`closed_by`, `merged_into`) | marks it closed |
+
+Held and inhibited correlated events give no updates until they are reported; one closed before it was reported gives none at all.
 
 The Results view shows correlated events with count, first and last seen and members; the failure e-mail goes once per correlated event on `opened` and repeats update it.
 
@@ -159,7 +296,7 @@ Rules are per family: a rules file under `$AO_HOME/config/<family>/correlation.y
 
 An absent rules file means the family's shipped default rules.
 
-The results rules are read by ao-clap (`command_spec::results::correlation`) for three readers:
+The results rules are read by clap (`command_spec::results::correlation`) for three readers:
 
 - the Results window (guip) and `aoex <family> results list` correlate a run's event messages per declaration; a message's `step` is its record's `step` field, else the step that started its child run, else its command and sub-command;
 - the workflow engine keys a failed run's notice by its correlated event (the failure as an event: `msg_id` WFEN0008E, `family`, `step`, `card`, `run_id`), keeping the correlator across runs in `$AO_DATA/wfen/notify/correlation/<family>.json`.

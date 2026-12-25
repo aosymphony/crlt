@@ -17,11 +17,21 @@
 //!   last seen, the member ids, the root asset when symptoms were folded,
 //!   and its state (open, or closed once its window has passed).
 //!
-//! THE WINDOW IS SLIDING: an event joins the open correlated event of its
-//! key when it arrives at most `window` after that event's `last_seen`;
-//! a correlated event closes when `window` has passed since its
-//! `last_seen` with no new member. The next event of the key then opens a
-//! new one.
+//! THE WINDOW SLIDES by default: an event joins the open correlated event
+//! of its key when it arrives at most `window` after that event's
+//! `last_seen`; a correlated event closes when `window` has passed since
+//! its `last_seen` with no new member. The next event of the key then
+//! opens a new one. `mode: fixed` counts the window from the first member;
+//! `max_duration` cuts a storm that never pauses.
+//!
+//! A rule may further: test attributes (regex, negation, numbers,
+//! presence — [`Test`]) and carry a CEL expression (`when`,
+//! [`crate::expr`]); clear (`resolve`: an OK event closes the correlated
+//! event); hold until a count (`min_count`); expect a follow-up
+//! (`expect`: absence reported as `missing`). A rules file may add
+//! inhibitions ([`Inhibit`]), enrichment from the asset register
+//! ([`Enrich`]) and change events as root candidates ([`Changes`]).
+//! [`Stats`] measures a result: compression and hits per rule.
 //!
 //! Two forms, one behaviour:
 //!
@@ -101,23 +111,185 @@ pub trait AsEvent {
     fn to_event(&self) -> Option<Event>;
 }
 
-// ── RULES ──────────────────────────────────────────────────────────────
+// ── MATCHING ───────────────────────────────────────────────────────────
 
-/// One value or a list of alternatives (`severity: E` or `severity: [E, W]`).
+/// One value, a list of alternatives, or a test (`severity: E`,
+/// `severity: [E, W]`, `host: {re: '^web'}`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum OneOrMany {
     One(String),
     Many(Vec<String>),
+    /// A test: regex, negation, numeric comparison, presence.
+    Test(Test),
 }
 
 impl OneOrMany {
-    fn accepts(&self, v: &str) -> bool {
+    /// Does an attribute's value (`None` = the event lacks it) pass? A
+    /// value or a list never passes a missing attribute; `*` = present.
+    pub fn accepts(&self, v: Option<&str>) -> bool {
         match self {
-            OneOrMany::One(s) => s == "*" || s == v,
-            OneOrMany::Many(l) => l.iter().any(|s| s == "*" || s == v),
+            OneOrMany::One(s) => v.is_some_and(|v| s == "*" || s == v),
+            OneOrMany::Many(l) => v.is_some_and(|v| l.iter().any(|s| s == "*" || s == v)),
+            OneOrMany::Test(t) => t.holds(v),
         }
     }
+
+    fn validate(&self, what: &str) -> crate::Result<()> {
+        match self {
+            OneOrMany::Test(t) => t.validate(what),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// A test on one attribute: every given part must hold.
+///
+/// - `re` — the value matches the regular expression (Rust `regex`
+///   syntax, unanchored: `^…$` to anchor);
+/// - `not` — the value is not this value, not one of this list, or does
+///   not pass this test; a missing attribute is "not" anything;
+/// - `gt` · `ge` · `lt` · `le` — the value reads as a number and compares
+///   so;
+/// - `exists` — `true`: the attribute is present; `false`: it is absent.
+///
+/// A missing attribute passes only `exists: false` and `not`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Test {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub re: Option<Pattern>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not: Option<Box<OneOrMany>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gt: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ge: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lt: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub le: Option<Num>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exists: Option<bool>,
+}
+
+impl Test {
+    fn numeric(&self) -> bool {
+        self.gt.is_some() || self.ge.is_some() || self.lt.is_some() || self.le.is_some()
+    }
+
+    /// Does the value (`None` = missing) pass every part?
+    pub fn holds(&self, v: Option<&str>) -> bool {
+        if self.exists.is_some_and(|e| e != v.is_some()) {
+            return false;
+        }
+        let Some(v) = v else {
+            return self.re.is_none() && !self.numeric() && (self.exists == Some(false) || self.not.is_some());
+        };
+        if self.re.as_ref().is_some_and(|p| !p.re.is_match(v)) {
+            return false;
+        }
+        if self.not.as_ref().is_some_and(|n| n.accepts(Some(v))) {
+            return false;
+        }
+        if self.numeric() {
+            let Ok(x) = v.trim().parse::<f64>() else { return false };
+            let ok = self.gt.is_none_or(|n| x > n.0) && self.ge.is_none_or(|n| x >= n.0) && self.lt.is_none_or(|n| x < n.0) && self.le.is_none_or(|n| x <= n.0);
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn validate(&self, what: &str) -> crate::Result<()> {
+        if *self == Test::default() {
+            return Err(crate::Error::Rules(format!("{what}: an empty test (re, not, gt, ge, lt, le, exists)")));
+        }
+        if let Some(n) = &self.not {
+            n.validate(what)?;
+        }
+        Ok(())
+    }
+}
+
+/// A compiled regular expression that reads and writes as its source.
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    src: String,
+    re: regex::Regex,
+}
+
+impl Pattern {
+    pub fn new(src: &str) -> crate::Result<Self> {
+        regex::Regex::new(src).map(|re| Self { src: src.into(), re }).map_err(|e| crate::Error::Rules(format!("bad regex '{src}': {e}")))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.src
+    }
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, o: &Self) -> bool {
+        self.src == o.src
+    }
+}
+impl Eq for Pattern {}
+
+impl Serialize for Pattern {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.src)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pattern {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Pattern::new(&String::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+
+/// A number of a test (`gt: 500`).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Num(pub f64);
+impl Eq for Num {}
+
+/// Every test of a match map holds for the event (empty = every event).
+pub fn matches_all(m: &BTreeMap<String, OneOrMany>, e: &Event) -> bool {
+    m.iter().all(|(k, want)| want.accepts(e.attrs.get(k).map(String::as_str)))
+}
+
+// ── RULES ──────────────────────────────────────────────────────────────
+
+/// How a correlated event's window runs.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum WindowMode {
+    /// Each new member extends it: it closes `window` after its last member.
+    #[default]
+    Sliding,
+    /// Counted from its first member: it closes `window` after that.
+    Fixed,
+}
+
+impl WindowMode {
+    fn is_sliding(&self) -> bool {
+        *self == WindowMode::Sliding
+    }
+}
+
+/// An expectation (absence pattern): after the rule's event, an event
+/// matching `match` with the same key is due within `within`; when it does
+/// not come, the correlated event is reported (`missing`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Expect {
+    /// Which event is the follow-up (with the rule's key attributes).
+    #[serde(rename = "match")]
+    pub matches: BTreeMap<String, OneOrMany>,
+    /// How long after the first event of the key it is due.
+    #[serde(with = "window_serde")]
+    pub within: Duration,
 }
 
 /// One correlation rule.
@@ -126,29 +298,70 @@ pub struct Rule {
     /// The rule's name — part of every correlated event's id.
     pub name: String,
     /// Which events the rule takes: attribute → value (or a list of
-    /// values; `*` = any value, the attribute present). Empty = every event.
+    /// values; `*` = any value, the attribute present; or a [`Test`]).
+    /// Empty = every event.
     #[serde(default, rename = "match", skip_serializing_if = "BTreeMap::is_empty")]
     pub matches: BTreeMap<String, OneOrMany>,
+    /// A CEL expression the event must make `true` as well
+    /// ([`crate::expr`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<crate::expr::Expr>,
     /// The attributes that make events the same. An event that lacks one
     /// of them is not taken by this rule (the next rule may take it).
     pub key: Vec<String>,
-    /// How long events fold together (sliding): `90s`, `10m`, `1h`, `1d`,
-    /// or plain seconds.
+    /// How long events fold together: `90s`, `10m`, `1h`, `1d`, or plain
+    /// seconds.
     #[serde(with = "window_serde")]
     pub window: Duration,
+    /// `sliding` (default) or `fixed` (counted from the first member).
+    #[serde(default, skip_serializing_if = "WindowMode::is_sliding")]
+    pub mode: WindowMode,
+    /// The longest a correlated event of this rule stays open, whatever
+    /// joins it: a storm that never pauses is cut into successive events.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_window_serde")]
+    pub max_duration: Option<Duration>,
     /// The attribute that names the event's asset. Given, the asset is
     /// part of the key and events on assets that depend (transitively, in
     /// the [`Topology`]) on an asset with an open correlated event of this
     /// rule fold under that one as symptoms.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset: Option<String>,
+    /// Which events clear (OK, resolved): such an event with the rule's
+    /// key resolves its subject in the open correlated event; when every
+    /// subject (the key, or the root and each symptom asset) is resolved,
+    /// the correlated event closes (`closed_by: resolved`). The rule never
+    /// takes a clearing event.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub resolve: BTreeMap<String, OneOrMany>,
+    /// Count threshold: the correlated event is held (not reported) until
+    /// it has this many members within its window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_count: Option<usize>,
+    /// Absence pattern: the follow-up due after the rule's event.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect: Option<Expect>,
 }
 
 impl Rule {
-    /// Does the rule take this event?
+    /// Does the rule take this event? Its `match` and `when` hold, it has
+    /// every key attribute, and it is no clearing or follow-up event of
+    /// the rule.
     pub fn takes(&self, e: &Event) -> bool {
-        self.matches.iter().all(|(k, want)| e.attrs.get(k).is_some_and(|v| want.accepts(v)))
+        matches_all(&self.matches, e)
             && self.key_attrs().all(|k| e.attrs.contains_key(k))
+            && self.when.as_ref().is_none_or(|w| w.eval(e))
+            && !self.clears(e)
+            && !self.follows(e)
+    }
+
+    /// Is the event a clearing event of this rule (its `resolve` holds)?
+    pub fn clears(&self, e: &Event) -> bool {
+        !self.resolve.is_empty() && matches_all(&self.resolve, e)
+    }
+
+    /// Is the event the follow-up this rule expects?
+    pub fn follows(&self, e: &Event) -> bool {
+        self.expect.as_ref().is_some_and(|x| matches_all(&x.matches, e))
     }
 
     /// The key attributes, the asset attribute included.
@@ -156,17 +369,109 @@ impl Rule {
         self.key.iter().chain(self.asset.iter().filter(|a| !self.key.contains(a)))
     }
 
+    fn has_key(&self, e: &Event) -> bool {
+        self.key_attrs().all(|k| e.attrs.contains_key(k))
+    }
+
     fn key_of(&self, e: &Event) -> BTreeMap<String, String> {
         self.key_attrs().map(|k| (k.clone(), e.attrs.get(k).cloned().unwrap_or_default())).collect()
     }
+
+    fn validate(&self) -> crate::Result<()> {
+        let r = &self.name;
+        let bad = |m: String| Err(crate::Error::Rules(format!("rule '{r}': {m}")));
+        if self.key.is_empty() && self.asset.is_none() {
+            return Err(crate::Error::Rules(format!("rule '{r}' has no key")));
+        }
+        if self.window <= Duration::zero() {
+            return Err(crate::Error::Rules(format!("rule '{r}': the window must be positive")));
+        }
+        for (k, t) in self.matches.iter().chain(self.resolve.iter()) {
+            t.validate(&format!("rule '{r}', {k}"))?;
+        }
+        if self.max_duration.is_some_and(|m| m <= Duration::zero()) {
+            return bad("max_duration must be positive".into());
+        }
+        if self.min_count == Some(0) {
+            return bad("min_count must be at least 1".into());
+        }
+        if let Some(x) = &self.expect {
+            if x.matches.is_empty() {
+                return bad("expect needs a match (the follow-up event)".into());
+            }
+            for (k, t) in &x.matches {
+                t.validate(&format!("rule '{r}', expect {k}"))?;
+            }
+            if !self.resolve.is_empty() {
+                return bad("expect and resolve exclude each other (the follow-up is the clearing event)".into());
+            }
+        }
+        Ok(())
+    }
 }
 
-/// A rules file: `{rules: [Rule]}`; the first rule that takes an event
-/// correlates it.
+/// An inhibition: while an open correlated event holds a `source` event,
+/// events matching `target` with the same values of the `equal`
+/// attributes are inhibited — they still correlate, but the correlated
+/// event they open is not reported (`inhibited_by` names the source's)
+/// until the source closes. An event matching both is not inhibited by
+/// it (Alertmanager's `inhibit_rules`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Inhibit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub source: BTreeMap<String, OneOrMany>,
+    pub target: BTreeMap<String, OneOrMany>,
+    /// Attributes that must have equal values on source and target (a
+    /// missing attribute is the empty value).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub equal: Vec<String>,
+}
+
+/// Enrichment: before matching, each event gets the attributes of its
+/// asset from the asset register ([`Topology::attrs`]) — the asset named by
+/// the event's attribute `by`; only `fields` when given; an attribute the
+/// event has already is never overwritten.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Enrich {
+    pub by: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
+}
+
+/// Change events as root candidates: an event matching `match` is a
+/// change (a deployment, a configuration change) on the asset its `asset`
+/// attribute names. A correlated event that opens on an asset gets the
+/// changes of the `lookback` before it on that asset or an asset it
+/// depends on as `changes` (the same asset first, then upstream, the
+/// latest first), the first as its `cause`. Change events correlate as
+/// any other event besides.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Changes {
+    #[serde(rename = "match")]
+    pub matches: BTreeMap<String, OneOrMany>,
+    #[serde(default = "default_asset_attr")]
+    pub asset: String,
+    #[serde(with = "window_serde")]
+    pub lookback: Duration,
+}
+
+fn default_asset_attr() -> String {
+    "asset".into()
+}
+
+/// A rules file: `{rules: [Rule], inhibit, enrich, changes}`; the first
+/// rule that takes an event correlates it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RuleSet {
     #[serde(default)]
     pub rules: Vec<Rule>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inhibit: Vec<Inhibit>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrich: Option<Enrich>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<Changes>,
 }
 
 impl RuleSet {
@@ -180,7 +485,13 @@ impl RuleSet {
         Self::from_yaml(&std::fs::read_to_string(path)?)
     }
 
-    /// Names unique and non-empty, every key non-empty, windows positive.
+    /// The rules file as YAML (what `from_yaml` reads back the same).
+    pub fn to_yaml(&self) -> crate::Result<String> {
+        serde_yaml::to_string(self).map_err(|e| crate::Error::Rules(e.to_string()))
+    }
+
+    /// Names unique and non-empty, every key non-empty, windows positive,
+    /// every test non-empty, every new field in range.
     pub fn validate(&self) -> crate::Result<()> {
         let mut seen = BTreeSet::new();
         for r in &self.rules {
@@ -190,11 +501,28 @@ impl RuleSet {
             if !seen.insert(r.name.as_str()) {
                 return Err(crate::Error::Rules(format!("rule '{}' is defined twice", r.name)));
             }
-            if r.key.is_empty() && r.asset.is_none() {
-                return Err(crate::Error::Rules(format!("rule '{}' has no key", r.name)));
+            r.validate()?;
+        }
+        for (i, x) in self.inhibit.iter().enumerate() {
+            let n = x.name.clone().unwrap_or_else(|| format!("#{}", i + 1));
+            if x.source.is_empty() || x.target.is_empty() {
+                return Err(crate::Error::Rules(format!("inhibit {n}: source and target need a match each")));
             }
-            if r.window <= Duration::zero() {
-                return Err(crate::Error::Rules(format!("rule '{}': the window must be positive", r.name)));
+            for (k, t) in x.source.iter().chain(x.target.iter()) {
+                t.validate(&format!("inhibit {n}, {k}"))?;
+            }
+        }
+        if let Some(x) = &self.enrich {
+            if x.by.trim().is_empty() {
+                return Err(crate::Error::Rules("enrich: by names no attribute".into()));
+            }
+        }
+        if let Some(x) = &self.changes {
+            if x.matches.is_empty() {
+                return Err(crate::Error::Rules("changes: a match is needed (which events are changes)".into()));
+            }
+            if x.lookback <= Duration::zero() {
+                return Err(crate::Error::Rules("changes: the lookback must be positive".into()));
             }
         }
         Ok(())
@@ -271,14 +599,62 @@ mod window_serde {
     }
 }
 
+/// The window inside saved state: as [`window_serde`], and zero reads back
+/// (an unmatched event has no window; a rule's window is never zero).
+mod state_window_serde {
+    use chrono::Duration;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(d: &Duration, s: S) -> Result<S::Ok, S::Error> {
+        super::window_serde::serialize(d, s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Duration, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum W {
+            N(i64),
+            S(String),
+        }
+        let s = match W::deserialize(d)? {
+            W::N(n) => n.to_string(),
+            W::S(s) => s,
+        };
+        if matches!(s.trim(), "0" | "0s") {
+            return Ok(Duration::zero());
+        }
+        super::parse_window(&s).map_err(serde::de::Error::custom)
+    }
+}
+
+mod opt_window_serde {
+    use chrono::Duration;
+    use serde::{Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(d: &Option<Duration>, s: S) -> Result<S::Ok, S::Error> {
+        match d {
+            Some(d) => s.serialize_str(&super::format_window(*d)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Duration>, D::Error> {
+        super::window_serde::deserialize(d).map(Some)
+    }
+}
+
 // ── TOPOLOGY ───────────────────────────────────────────────────────────
 
 /// Asset dependencies: asset → the assets it depends on (upstream). The
 /// fleet's source is the asset-register export of discovery (ao-disc,
 /// `AssetRow.depends_on`); the correlator takes the edges, not the export.
+/// `attrs` holds the assets' own attributes (owner, service, site …) for
+/// enrichment ([`Enrich`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Topology {
     pub depends_on: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub attrs: BTreeMap<String, BTreeMap<String, String>>,
 }
 
 impl Topology {
@@ -294,6 +670,12 @@ impl Topology {
             t.depends_on.entry(a.into()).or_default().extend(ups.into_iter().map(Into::into));
         }
         t
+    }
+
+    /// Builder: an asset's own attributes.
+    pub fn with_attrs<K: Into<String>, V: Into<String>>(mut self, asset: impl Into<String>, attrs: impl IntoIterator<Item = (K, V)>) -> Self {
+        self.attrs.entry(asset.into()).or_default().extend(attrs.into_iter().map(|(k, v)| (k.into(), v.into())));
+        self
     }
 
     pub fn is_empty(&self) -> bool {
@@ -328,6 +710,23 @@ pub enum CorrState {
     Closed,
 }
 
+/// Why a correlated event closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseReason {
+    /// Its window passed with no new member.
+    Window,
+    /// It reached its rule's `max_duration`.
+    MaxDuration,
+    /// It was merged into a root's correlated event (`merged_into`).
+    Merged,
+    /// Every subject was cleared by a clearing event (`resolve`), or the
+    /// missing follow-up came late.
+    Resolved,
+    /// The expected follow-up came in time (nothing was reported).
+    Fulfilled,
+}
+
 /// One correlated event — what many events folded into.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Correlated {
@@ -352,23 +751,96 @@ pub struct Correlated {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub symptoms: Vec<String>,
     pub state: CorrState,
-    /// The window of its rule — when it closes: `last_seen + window`.
-    #[serde(with = "window_serde")]
+    /// The window of its rule — when it closes: `last_seen + window`
+    /// (sliding) or `first_seen + window` (fixed), at most `first_seen +
+    /// max_duration`. Zero on an unmatched event (it closes at once).
+    #[serde(with = "state_window_serde")]
     pub window: Duration,
     /// Set when this one was folded into a root's correlated event (it is
     /// closed; its members are the root's now).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_into: Option<String>,
+    /// Its rule's window mode (absent = sliding).
+    #[serde(default, skip_serializing_if = "WindowMode::is_sliding")]
+    pub mode: WindowMode,
+    /// Its rule's maximum duration.
+    #[serde(default, skip_serializing_if = "Option::is_none", with = "opt_window_serde")]
+    pub max_duration: Option<Duration>,
+    /// Why it closed (absent while open, and on a pass-through).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed_by: Option<CloseReason>,
+    /// The subjects cleared so far (the key, or root and symptom assets).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolved: Vec<String>,
+    /// The ids of the clearing (or follow-up) events it received.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resolutions: Vec<String>,
+    /// Held: not reported — below its rule's `min_count`, or its
+    /// expectation not yet due.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    /// When the expected follow-up is due (rules with `expect`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expect_until: Option<DateTime<Utc>>,
+    /// The expected follow-up did not come in time: reported.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub missing: bool,
+    /// The correlated event whose source event inhibits this one: not
+    /// reported until that one closes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inhibited_by: Option<String>,
+    /// The likeliest cause among the recent changes (a change event id).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// Every change of the lookback on its asset or upstream, ranked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub changes: Vec<String>,
 }
 
 impl Correlated {
-    /// When an open correlated event closes if nothing joins it.
+    /// When an open correlated event closes if nothing joins it (for a
+    /// pending expectation: when it is due).
     pub fn closes_at(&self) -> DateTime<Utc> {
-        self.last_seen + self.window
+        if let Some(due) = self.expect_until {
+            return if self.missing { due + self.window } else { due };
+        }
+        let base = self.window_end();
+        match self.max_duration {
+            Some(m) => base.min(self.first_seen + m),
+            None => base,
+        }
+    }
+
+    fn window_end(&self) -> DateTime<Utc> {
+        match self.mode {
+            WindowMode::Sliding => self.last_seen + self.window,
+            WindowMode::Fixed => self.first_seen + self.window,
+        }
+    }
+
+    /// Reported to a notifier? Not while held or inhibited.
+    pub fn reported(&self) -> bool {
+        !self.held && self.inhibited_by.is_none()
+    }
+
+    fn expiry_reason(&self) -> CloseReason {
+        match self.max_duration {
+            Some(m) if self.expect_until.is_none() && self.first_seen + m < self.window_end() => CloseReason::MaxDuration,
+            _ => CloseReason::Window,
+        }
     }
 
     fn asset<'a>(&'a self, rule: &Rule) -> Option<&'a str> {
         rule.asset.as_ref().and_then(|a| self.key.get(a)).map(String::as_str)
+    }
+
+    /// What must be cleared before it closes: its asset and each symptom,
+    /// or its key.
+    fn subjects(&self, rule: &Rule) -> Vec<String> {
+        match self.asset(rule) {
+            Some(a) => std::iter::once(a.to_string()).chain(self.symptoms.iter().cloned()).collect(),
+            None => vec![key_string(&self.key)],
+        }
     }
 
     fn add(&mut self, e: &Event) {
@@ -377,17 +849,30 @@ impl Correlated {
         self.first_seen = self.first_seen.min(e.at);
         self.last_seen = self.last_seen.max(e.at);
     }
+
+    fn close(&mut self, why: CloseReason) {
+        self.state = CorrState::Closed;
+        self.closed_by = Some(why);
+    }
+}
+
+fn key_string(k: &BTreeMap<String, String>) -> String {
+    k.values().cloned().collect::<Vec<_>>().join("/")
 }
 
 /// What a push or a tick changed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "update", content = "event", rename_all = "lowercase")]
 pub enum Update {
-    /// A new correlated event (send the one notification).
+    /// A new correlated event (send the one notification) — also a held
+    /// one reaching its threshold, an inhibited one released, a missing
+    /// follow-up.
     Opened(Correlated),
-    /// A member joined an open one (update what was sent).
+    /// A member joined an open one, or a subject of it was cleared (update
+    /// what was sent).
     Updated(Correlated),
-    /// Its window passed, or it was merged into a root (`merged_into`).
+    /// It closed: window, maximum duration, cleared, or merged into a root
+    /// (`closed_by`, `merged_into`).
     Closed(Correlated),
 }
 
@@ -399,7 +884,87 @@ impl Update {
     }
 }
 
+// ── STATISTICS ─────────────────────────────────────────────────────────
+
+/// Correlation effectiveness of a result: events in, correlated events
+/// out, the compression ratio and the hits per rule.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Stats {
+    /// Member events (every event correlated once; clearing events apart).
+    pub events: usize,
+    /// Correlated events (merged ones not counted: they live in their root).
+    pub correlated: usize,
+    /// `events / correlated` (0 when nothing correlated), two decimals.
+    pub ratio: f64,
+    /// Correlated events reported (not held, not inhibited).
+    pub reported: usize,
+    /// Held: below `min_count`, or a fulfilled expectation.
+    pub held: usize,
+    /// Inhibited by a source.
+    pub inhibited: usize,
+    /// Closed by clearing events.
+    pub resolved: usize,
+    /// Merged into a root.
+    pub merged: usize,
+    /// Missing follow-ups reported.
+    pub missing: usize,
+    /// Clearing and follow-up events received.
+    pub clearing: usize,
+    /// Per rule (`unmatched` included): events and correlated events.
+    pub per_rule: BTreeMap<String, RuleStats>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RuleStats {
+    pub events: usize,
+    pub correlated: usize,
+}
+
+impl Stats {
+    /// The statistics of a correlation result.
+    pub fn of(correlated: &[Correlated]) -> Self {
+        let mut s = Stats::default();
+        for c in correlated {
+            s.clearing += c.resolutions.len();
+            if c.merged_into.is_some() {
+                s.merged += 1;
+                continue;
+            }
+            s.events += c.count;
+            s.correlated += 1;
+            s.reported += usize::from(c.reported());
+            s.held += usize::from(c.held);
+            s.inhibited += usize::from(c.inhibited_by.is_some());
+            s.resolved += usize::from(c.closed_by == Some(CloseReason::Resolved));
+            s.missing += usize::from(c.missing);
+            let r = s.per_rule.entry(c.rule.clone()).or_default();
+            r.events += c.count;
+            r.correlated += 1;
+        }
+        if s.correlated > 0 {
+            s.ratio = (s.events as f64 / s.correlated as f64 * 100.0).round() / 100.0;
+        }
+        s
+    }
+}
+
 // ── THE INCREMENTAL CORRELATOR ─────────────────────────────────────────
+
+/// An open correlated event holding a source event of an inhibition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Source {
+    inhibit: usize,
+    corr: String,
+    equal: Vec<String>,
+}
+
+/// A change event seen (for [`Changes`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct ChangeSeen {
+    id: String,
+    at: DateTime<Utc>,
+    asset: String,
+}
 
 /// The incremental form: feed events as they come; its state serialises
 /// (a standing process keeps it across restarts).
@@ -417,6 +982,12 @@ pub struct Correlator {
     /// The latest time seen (events or ticks) — windows close against it.
     #[serde(default)]
     clock: Option<DateTime<Utc>>,
+    /// The open sources of inhibitions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    sources: Vec<Source>,
+    /// The change events of the lookback.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    changes: Vec<ChangeSeen>,
 }
 
 impl Correlator {
@@ -451,33 +1022,85 @@ impl Correlator {
         v
     }
 
+    /// The statistics of everything correlated so far.
+    pub fn stats(&self) -> Stats {
+        Stats::of(&self.all())
+    }
+
     /// Advance the clock to `now`: every open correlated event whose
-    /// window has passed (`now > last_seen + window`) closes.
+    /// window has passed (`now > closes_at`) closes; a pending
+    /// expectation whose follow-up is overdue is reported (`missing`).
     pub fn tick(&mut self, now: DateTime<Utc>) -> Vec<Update> {
         let now = self.clock.map_or(now, |c| c.max(now));
         self.clock = Some(now);
-        let (gone, keep): (Vec<_>, Vec<_>) = std::mem::take(&mut self.open).into_iter().partition(|c| now > c.closes_at());
-        self.open = keep;
-        gone.into_iter()
-            .map(|mut c| {
-                c.state = CorrState::Closed;
-                self.closed.push(c.clone());
-                Update::Closed(c)
-            })
-            .collect()
+        let mut out = Vec::new();
+        let mut gone = Vec::new();
+        for mut c in std::mem::take(&mut self.open) {
+            if now > c.closes_at() && c.expect_until.is_some() && !c.missing {
+                c.missing = true;
+                c.held = false;
+                if c.reported() {
+                    out.push(Update::Opened(c.clone()));
+                }
+            }
+            if now > c.closes_at() {
+                let why = c.expiry_reason();
+                c.close(why);
+                if c.reported() {
+                    out.push(Update::Closed(c.clone()));
+                }
+                gone.push(c.id.clone());
+                self.closed.push(c);
+            } else {
+                self.open.push(c);
+            }
+        }
+        if let Some(ch) = &self.rules.changes {
+            let from = now - ch.lookback;
+            self.changes.retain(|c| c.at >= from);
+        }
+        self.release(&gone, &mut out);
+        out
+    }
+
+    /// Sources that closed: their inhibited correlated events are released
+    /// (reported now, unless held).
+    fn release(&mut self, gone: &[String], out: &mut Vec<Update>) {
+        if gone.is_empty() {
+            return;
+        }
+        self.sources.retain(|s| !gone.contains(&s.corr));
+        for c in &mut self.open {
+            if c.inhibited_by.as_ref().is_some_and(|i| gone.contains(i)) {
+                c.inhibited_by = None;
+                if c.reported() {
+                    out.push(Update::Opened(c.clone()));
+                }
+            }
+        }
     }
 
     /// Fold one event in. Its time advances the clock first (closing what
-    /// expired); then the first rule that takes it decides:
+    /// expired). Then:
+    /// a clearing event of a rule (`resolve`) clears its subject in the
+    /// open correlated event of its key (closing it when all are cleared);
+    /// an expected follow-up (`expect`) closes the pending one;
+    /// else the first rule that takes it decides:
     /// an open correlated event of its key → it joins (updated);
     /// else, with an asset rule, an open one of the same rule on an asset
     /// it depends on → it joins that one as a symptom (updated);
     /// else a new correlated event opens, and open ones of the same rule on
     /// assets depending on its asset are merged into it (closed, with
     /// `merged_into`). An event no rule takes passes through: opened and
-    /// closed at once, one member.
+    /// closed at once, one member. Held and inhibited correlated events
+    /// give no updates until they are reported.
     pub fn push(&mut self, e: Event) -> Vec<Update> {
         let mut out = self.tick(e.at);
+        let e = self.enrich(e);
+        self.note_change(&e);
+        if self.settle(&e, &mut out) {
+            return out;
+        }
         let Some(ri) = self.rules.rule_for(&e) else {
             let mut c = Correlated {
                 id: format!("{UNMATCHED}:{}", e.id),
@@ -492,6 +1115,17 @@ impl Correlator {
                 state: CorrState::Open,
                 window: Duration::zero(),
                 merged_into: None,
+                mode: WindowMode::Sliding,
+                max_duration: None,
+                closed_by: None,
+                resolved: vec![],
+                resolutions: vec![],
+                held: false,
+                expect_until: None,
+                missing: false,
+                inhibited_by: None,
+                cause: None,
+                changes: vec![],
             };
             out.push(Update::Opened(c.clone()));
             c.state = CorrState::Closed;
@@ -501,11 +1135,14 @@ impl Correlator {
         };
         let rule = self.rules.rules[ri].clone();
         let key = rule.key_of(&e);
+        let inhibitor = self.inhibitor_of(&e);
 
         // 1. the open correlated event of its key
         if let Some(c) = self.open.iter_mut().find(|c| c.rule == rule.name && c.key == key) {
             c.add(&e);
-            out.push(Update::Updated(c.clone()));
+            let id = c.id.clone();
+            Self::grown(c, &rule, &mut out);
+            self.note_source(&e, &id);
             return out;
         }
 
@@ -525,7 +1162,9 @@ impl Correlator {
                         c.symptoms.push(a.clone());
                     }
                     c.root = c.asset(&rule).map(String::from);
-                    out.push(Update::Updated(c.clone()));
+                    let id = c.id.clone();
+                    Self::grown(c, &rule, &mut out);
+                    self.note_source(&e, &id);
                     return out;
                 }
             }
@@ -533,12 +1172,7 @@ impl Correlator {
 
         // 3. a new one
         let mut c = Correlated {
-            id: format!(
-                "{}:{}@{}",
-                rule.name,
-                key.values().cloned().collect::<Vec<_>>().join("/"),
-                e.at.format("%Y%m%dT%H%M%SZ")
-            ),
+            id: format!("{}:{}@{}", rule.name, key_string(&key), e.at.format("%Y%m%dT%H%M%SZ")),
             rule: rule.name.clone(),
             key,
             count: 0,
@@ -550,6 +1184,17 @@ impl Correlator {
             state: CorrState::Open,
             window: rule.window,
             merged_into: None,
+            mode: rule.mode,
+            max_duration: rule.max_duration,
+            closed_by: None,
+            resolved: vec![],
+            resolutions: vec![],
+            held: false,
+            expect_until: rule.expect.as_ref().map(|x| e.at + x.within),
+            missing: false,
+            inhibited_by: inhibitor,
+            cause: None,
+            changes: vec![],
         };
         c.add(&e);
         let mut merged = vec![];
@@ -568,19 +1213,179 @@ impl Correlator {
                         c.symptoms.push(s);
                     }
                 }
-                o.state = CorrState::Closed;
+                c.resolved.extend(o.resolved.iter().filter(|r| !c.resolved.contains(r)).cloned().collect::<Vec<_>>());
+                c.resolutions.extend(o.resolutions.iter().cloned());
+                o.close(CloseReason::Merged);
                 o.merged_into = Some(c.id.clone());
+                let was_reported = o.reported();
                 self.closed.push(o.clone());
-                merged.push(Update::Closed(o));
+                if was_reported {
+                    merged.push(Update::Closed(o));
+                }
             }
             if !c.symptoms.is_empty() {
                 c.root = Some(a.clone());
             }
         }
+        c.held = rule.expect.is_some() || rule.min_count.is_some_and(|m| c.count < m);
+        let change_asset = asset.clone().or_else(|| self.rules.changes.as_ref().and_then(|ch| e.attrs.get(&ch.asset).cloned()));
+        if let Some(a) = change_asset {
+            c.changes = self.changes_before(&a, c.first_seen);
+            c.cause = c.changes.first().cloned();
+        }
+        let id = c.id.clone();
+        let reported = c.reported();
         self.open.push(c.clone());
         out.extend(merged);
-        out.push(Update::Opened(c));
+        if reported {
+            out.push(Update::Opened(c));
+        }
+        self.note_source(&e, &id);
         out
+    }
+
+    /// After a member joined: a held one that reached its threshold is
+    /// reported (opened), a reported one updated.
+    fn grown(c: &mut Correlated, rule: &Rule, out: &mut Vec<Update>) {
+        if c.held && c.expect_until.is_none() && rule.min_count.is_none_or(|m| c.count >= m) {
+            c.held = false;
+            if c.reported() {
+                out.push(Update::Opened(c.clone()));
+            }
+        } else if c.reported() {
+            out.push(Update::Updated(c.clone()));
+        }
+    }
+
+    /// The event's asset attributes added (enrich), never overwriting.
+    fn enrich(&self, mut e: Event) -> Event {
+        let Some(x) = &self.rules.enrich else { return e };
+        let Some(m) = e.attrs.get(&x.by).and_then(|a| self.topology.attrs.get(a)) else { return e };
+        for (k, v) in m {
+            if (x.fields.is_empty() || x.fields.contains(k)) && !e.attrs.contains_key(k) {
+                e.attrs.insert(k.clone(), v.clone());
+            }
+        }
+        e
+    }
+
+    /// A change event is remembered for the lookback.
+    fn note_change(&mut self, e: &Event) {
+        let Some(ch) = &self.rules.changes else { return };
+        if matches_all(&ch.matches, e) {
+            if let Some(a) = e.attrs.get(&ch.asset) {
+                self.changes.push(ChangeSeen { id: e.id.clone(), at: e.at, asset: a.clone() });
+            }
+        }
+    }
+
+    /// The changes of the lookback before `at` on `asset` (first, the
+    /// latest first), then on its upstream assets (the latest first).
+    fn changes_before(&self, asset: &str, at: DateTime<Utc>) -> Vec<String> {
+        let Some(ch) = &self.rules.changes else { return vec![] };
+        let up = self.topology.upstream(asset);
+        let mut v: Vec<(u8, DateTime<Utc>, &str)> = self
+            .changes
+            .iter()
+            .filter(|c| c.at <= at && c.at >= at - ch.lookback)
+            .filter_map(|c| {
+                if c.asset == asset {
+                    Some((0, c.at, c.id.as_str()))
+                } else if up.contains(&c.asset) {
+                    Some((1, c.at, c.id.as_str()))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        v.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)).then(a.2.cmp(b.2)));
+        v.into_iter().map(|x| x.2.to_string()).collect()
+    }
+
+    fn equal_values(x: &Inhibit, e: &Event) -> Vec<String> {
+        x.equal.iter().map(|k| e.attrs.get(k).cloned().unwrap_or_default()).collect()
+    }
+
+    /// The open correlated event whose source inhibits this event, if any.
+    fn inhibitor_of(&self, e: &Event) -> Option<String> {
+        self.rules.inhibit.iter().enumerate().find_map(|(i, x)| {
+            if !matches_all(&x.target, e) || matches_all(&x.source, e) {
+                return None;
+            }
+            let eq = Self::equal_values(x, e);
+            self.sources
+                .iter()
+                .filter(|s| s.inhibit == i && s.equal == eq)
+                .find(|s| self.open.iter().any(|c| c.id == s.corr && !c.held))
+                .map(|s| s.corr.clone())
+        })
+    }
+
+    /// The event went into `corr`: it is a source for every inhibition
+    /// whose source it matches.
+    fn note_source(&mut self, e: &Event, corr: &str) {
+        for (i, x) in self.rules.inhibit.iter().enumerate() {
+            if matches_all(&x.source, e) {
+                let s = Source { inhibit: i, corr: corr.to_string(), equal: Self::equal_values(x, e) };
+                if !self.sources.contains(&s) {
+                    self.sources.push(s);
+                }
+            }
+        }
+    }
+
+    /// A clearing event (`resolve`) or an expected follow-up (`expect`)
+    /// of the first rule that has an open correlated event for it. True
+    /// when the event was used so.
+    fn settle(&mut self, e: &Event, out: &mut Vec<Update>) -> bool {
+        for ri in 0..self.rules.rules.len() {
+            let r = &self.rules.rules[ri];
+            let (clears, follows) = (r.clears(e), r.follows(e));
+            if !(clears || follows) || !r.has_key(e) {
+                continue;
+            }
+            let rule = r.clone();
+            let key = rule.key_of(e);
+            let asset = rule.asset.as_ref().and_then(|a| e.attrs.get(a)).cloned();
+            let pos = self.open.iter().position(|c| c.rule == rule.name && c.key == key).or_else(|| {
+                let a = asset.as_ref()?;
+                self.open.iter().position(|c| c.rule == rule.name && (c.root.as_ref() == Some(a) || c.symptoms.contains(a)))
+            });
+            let Some(pos) = pos else { continue };
+            let c = &mut self.open[pos];
+            if follows && c.expect_until.is_none() {
+                continue;
+            }
+            c.resolutions.push(e.id.clone());
+            let done = if follows {
+                Some(if c.missing { CloseReason::Resolved } else { CloseReason::Fulfilled })
+            } else {
+                let subject = asset.clone().unwrap_or_else(|| key_string(&key));
+                if !c.resolved.contains(&subject) {
+                    c.resolved.push(subject);
+                }
+                c.subjects(&rule).iter().all(|s| c.resolved.contains(s)).then_some(CloseReason::Resolved)
+            };
+            match done {
+                Some(why) => {
+                    let mut c = self.open.remove(pos);
+                    c.close(why);
+                    if c.reported() {
+                        out.push(Update::Closed(c.clone()));
+                    }
+                    let id = c.id.clone();
+                    self.closed.push(c);
+                    self.release(&[id], out);
+                }
+                None => {
+                    if c.reported() {
+                        out.push(Update::Updated(c.clone()));
+                    }
+                }
+            }
+            return true;
+        }
+        false
     }
 }
 
@@ -594,9 +1399,10 @@ pub fn correlate(events: &[Event], rules: &RuleSet) -> Vec<Correlated> {
 }
 
 /// Correlate an event list with the rules, the topology (root/symptom
-/// folding for rules that name an asset) and an optional `now` — given,
-/// windows close against it as well. Events are folded in time order
-/// (then by id); the result is ordered by first seen (then id).
+/// folding for rules that name an asset, the assets' attributes for
+/// enrichment) and an optional `now` — given, windows close against it as
+/// well. Events are folded in time order (then by id); the result is
+/// ordered by first seen (then id).
 pub fn correlate_with(events: &[Event], rules: &RuleSet, topology: &Topology, now: Option<DateTime<Utc>>) -> Vec<Correlated> {
     let mut sorted: Vec<&Event> = events.iter().collect();
     sorted.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
@@ -786,6 +1592,350 @@ mod tests {
         let r = rules("rules:\n  - name: a\n    key: [x]\n    window: 600\n");
         assert_eq!(r.rules[0].window, Duration::minutes(10));
         assert_eq!(r.clone().with_window(Duration::seconds(30)).rules[0].window, Duration::seconds(30));
+    }
+
+    // ── resolve (C14) ──
+
+    #[test]
+    fn a_clearing_event_closes_the_correlated_event() {
+        let y = "rules:\n  - name: check\n    match: {state: [fail]}\n    key: [check, host]\n    window: 30m\n    resolve: {state: [ok, resolved]}\n";
+        let k = |id: &str, m: i64, st: &str| ev(id, m, &[("check", "disk"), ("host", "h1"), ("state", st)]);
+        // a flap: 3 failures, then the OK — closed before the window, resolved
+        let e = [k("f1", 0, "fail"), k("f2", 1, "fail"), k("f3", 2, "fail"), k("ok1", 3, "ok"), k("f4", 5, "fail"), k("ok2", 6, "ok"), k("ok3", 7, "ok")];
+        let out = correlate(&e, &rules(y));
+        let check: Vec<_> = out.iter().filter(|c| c.rule == "check").collect();
+        assert_eq!(check.len(), 2, "{out:#?}");
+        assert_eq!(check[0].members, ["f1", "f2", "f3"]);
+        assert_eq!(check[0].state, CorrState::Closed);
+        assert_eq!(check[0].closed_by, Some(CloseReason::Resolved));
+        assert_eq!(check[0].resolutions, ["ok1"]);
+        assert_eq!(check[1].members, ["f4"]);
+        assert_eq!(check[1].closed_by, Some(CloseReason::Resolved));
+        // ok3 had nothing left to clear: the rule never takes a clearing
+        // event, so it passes through like any event no rule takes
+        assert!(out.iter().any(|c| c.rule == UNMATCHED && c.members == ["ok3"]));
+        // the stream says it: updated never, closed once each
+        let mut c = Correlator::new(rules(y));
+        c.push(k("f1", 0, "fail"));
+        let u = c.push(k("ok1", 1, "ok"));
+        assert!(matches!(&u[..], [Update::Closed(x)] if x.closed_by == Some(CloseReason::Resolved)));
+    }
+
+    #[test]
+    fn a_root_closes_when_it_and_every_symptom_are_cleared() {
+        let y = "rules:\n  - name: asset\n    match: {state: fail}\n    key: [asset]\n    asset: asset\n    window: 30m\n    resolve: {state: ok}\n";
+        let topo = Topology::new([("web1", vec!["sw1"])]);
+        let e = [
+            ev("sw", 0, &[("asset", "sw1"), ("state", "fail")]),
+            ev("web", 1, &[("asset", "web1"), ("state", "fail")]),
+            ev("ok-sw", 2, &[("asset", "sw1"), ("state", "ok")]),
+        ];
+        let out = correlate_with(&e, &rules(y), &topo, None);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].state, CorrState::Open);
+        assert_eq!(out[0].resolved, ["sw1"]);
+        let mut e2 = e.to_vec();
+        e2.push(ev("ok-web", 3, &[("asset", "web1"), ("state", "ok")]));
+        let out = correlate_with(&e2, &rules(y), &topo, None);
+        assert_eq!(out[0].closed_by, Some(CloseReason::Resolved));
+        assert_eq!(out[0].resolutions, ["ok-sw", "ok-web"]);
+    }
+
+    // ── match (C2) ──
+
+    #[test]
+    fn match_tests_regex_negation_numbers_presence() {
+        let y = r#"rules:
+  - name: t
+    match:
+      host: {re: '^web[0-9]+$'}
+      env: {not: [test, dev]}
+      latency_ms: {gt: 500, le: 2000}
+      ticket: {exists: false}
+    key: [host]
+    window: 5m
+"#;
+        let r = &rules(y).rules[0];
+        let base = [("host", "web12"), ("env", "prod"), ("latency_ms", "900")];
+        assert!(r.takes(&ev("a", 0, &base)));
+        let with = |k: &'static str, v: &'static str| {
+            let mut e = ev("a", 0, &base);
+            e.attrs.insert(k.into(), v.into());
+            e
+        };
+        assert!(!r.takes(&with("host", "db1")));
+        assert!(!r.takes(&with("env", "test")));
+        assert!(!r.takes(&with("latency_ms", "400")));
+        assert!(!r.takes(&with("latency_ms", "2001")));
+        assert!(!r.takes(&with("latency_ms", "slow")));
+        assert!(!r.takes(&with("ticket", "T-1")));
+        // a missing attribute passes `not` and `exists: false`, nothing else
+        let mut no_env = ev("a", 0, &base);
+        no_env.attrs.remove("env");
+        assert!(r.takes(&no_env));
+        let mut no_lat = ev("a", 0, &base);
+        no_lat.attrs.remove("latency_ms");
+        assert!(!r.takes(&no_lat));
+        // the plain forms mean what they meant
+        let old = rules("rules:\n  - name: o\n    match: {severity: [E, W], chain: '*'}\n    key: [family]\n    window: 5m\n");
+        assert!(old.rules[0].takes(&ev("a", 0, &[("severity", "W"), ("chain", "c"), ("family", "f")])));
+        assert!(!old.rules[0].takes(&ev("a", 0, &[("severity", "W"), ("family", "f")])));
+        // the rules file round-trips
+        let set = rules(y);
+        assert_eq!(RuleSet::from_yaml(&set.to_yaml().unwrap()).unwrap(), set);
+    }
+
+    #[test]
+    fn bad_tests_do_not_hold() {
+        for bad in [
+            "rules:\n  - name: a\n    match: {h: {re: '('}}\n    key: [x]\n    window: 1m\n",
+            "rules:\n  - name: a\n    match: {h: {regex: 'x'}}\n    key: [x]\n    window: 1m\n",
+            "rules:\n  - name: a\n    match: {h: {}}\n    key: [x]\n    window: 1m\n",
+            "rules:\n  - name: a\n    key: [x]\n    window: 1m\n    when: 'x =='\n",
+            "rules:\n  - name: a\n    key: [x]\n    window: 1m\n    max_duration: 0s\n",
+            "rules:\n  - name: a\n    key: [x]\n    window: 1m\n    min_count: 0\n",
+            "rules:\n  - name: a\n    key: [x]\n    window: 1m\n    expect: {match: {}, within: 5m}\n",
+            "rules:\n  - name: a\n    key: [x]\n    window: 1m\n    expect: {match: {s: ok}, within: 5m}\n    resolve: {s: ok}\n",
+            "rules: []\ninhibit:\n  - source: {}\n    target: {a: b}\n",
+            "rules: []\nenrich: {by: ''}\n",
+            "rules: []\nchanges: {match: {kind: change}, lookback: 0s}\n",
+        ] {
+            assert!(RuleSet::from_yaml(bad).is_err(), "held: {bad}");
+        }
+    }
+
+    // ── window (C5) ──
+
+    #[test]
+    fn max_duration_cuts_a_storm_and_fixed_counts_from_the_first() {
+        // an event a minute for two hours, window 10m, max_duration 30m → 4
+        let y = "rules:\n  - name: s\n    key: [k]\n    window: 10m\n    max_duration: 30m\n";
+        let e: Vec<Event> = (0..120).map(|m| ev(&format!("e{m:03}"), m, &[("k", "x")])).collect();
+        let out = correlate(&e, &rules(y));
+        assert_eq!(out.len(), 4, "{:?}", out.iter().map(|c| (c.first_seen, c.count)).collect::<Vec<_>>());
+        assert_eq!(out[0].count, 31);
+        assert_eq!(out[0].closed_by, Some(CloseReason::MaxDuration));
+        assert_eq!(out[3].state, CorrState::Open);
+        // the default storm stays one
+        let out = correlate(&e, &rules("rules:\n  - name: s\n    key: [k]\n    window: 10m\n"));
+        assert_eq!(out.len(), 1);
+        // fixed: 0..9 in the first, 10..19 in the next (closes at first + 10m)
+        let out = correlate(&e[..20], &rules("rules:\n  - name: s\n    key: [k]\n    window: 9m\n    mode: fixed\n"));
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].count, 10);
+        assert_eq!(out[0].closed_by, Some(CloseReason::Window));
+        assert_eq!(out[0].mode, WindowMode::Fixed);
+    }
+
+    // ── stats (C24) ──
+
+    #[test]
+    fn stats_say_compression_and_hits_per_rule() {
+        let k = [("msg_id", "X0001E"), ("family", "x")];
+        let mut e: Vec<Event> = (0..40).map(|i| ev(&format!("s{i:02}"), i / 4, &k)).collect();
+        e.push(ev("other", 3, &[("severity", "I")]));
+        let out = correlate(&e, &rules(BY_MSG));
+        let s = Stats::of(&out);
+        assert_eq!((s.events, s.correlated, s.reported), (41, 2, 2));
+        assert_eq!(s.ratio, 20.5);
+        assert_eq!(s.per_rule["msg"], RuleStats { events: 40, correlated: 1 });
+        assert_eq!(s.per_rule[UNMATCHED], RuleStats { events: 1, correlated: 1 });
+        let mut c = Correlator::new(rules(BY_MSG));
+        for x in &e {
+            c.push(x.clone());
+        }
+        assert_eq!(c.stats(), s);
+        assert_eq!(Stats::of(&[]).ratio, 0.0);
+    }
+
+    // ── enrich (C19) ──
+
+    #[test]
+    fn enrichment_adds_asset_attributes_before_matching() {
+        let y = "enrich: {by: asset, fields: [service, site]}\nrules:\n  - name: by-service\n    match: {site: fra}\n    key: [service]\n    window: 10m\n";
+        let topo = Topology::default().with_attrs("web1", [("service", "shop"), ("site", "fra"), ("owner", "ops")]).with_attrs("web2", [("service", "shop"), ("site", "fra")]);
+        let e = [ev("a", 0, &[("asset", "web1")]), ev("b", 1, &[("asset", "web2")]), ev("c", 2, &[("asset", "web2"), ("site", "muc")])];
+        let out = correlate_with(&e, &rules(y), &topo, None);
+        let shop: Vec<_> = out.iter().filter(|c| c.rule == "by-service").collect();
+        assert_eq!(shop.len(), 1);
+        assert_eq!(shop[0].members, ["a", "b"]);
+        assert_eq!(shop[0].key["service"], "shop");
+        // c keeps its own site: not taken
+        assert!(out.iter().any(|c| c.rule == UNMATCHED && c.members == ["c"]));
+    }
+
+    // ── patterns (C15, C16) ──
+
+    #[test]
+    fn min_count_holds_until_the_threshold() {
+        let y = "rules:\n  - name: n\n    key: [k]\n    window: 5m\n    min_count: 3\n";
+        let mut c = Correlator::new(rules(y));
+        assert!(c.push(ev("a", 0, &[("k", "x")])).is_empty());
+        assert!(c.push(ev("b", 1, &[("k", "x")])).is_empty());
+        let u = c.push(ev("c", 2, &[("k", "x")]));
+        assert!(matches!(&u[..], [Update::Opened(x)] if x.count == 3 && !x.held), "{u:?}");
+        assert!(matches!(&c.push(ev("d", 3, &[("k", "x")]))[..], [Update::Updated(_)]));
+        // two only: held, closes silently, still in the result
+        let out = correlate_with(&[ev("a", 0, &[("k", "y")]), ev("b", 1, &[("k", "y")])], &rules(y), &Topology::default(), Some(at(30)));
+        assert!(out[0].held && out[0].state == CorrState::Closed);
+        assert_eq!(Stats::of(&out).reported, 0);
+    }
+
+    #[test]
+    fn an_expected_follow_up_that_does_not_come_is_reported() {
+        let y = "rules:\n  - name: backup\n    match: {msg: started}\n    key: [job]\n    window: 1h\n    expect: {match: {msg: done}, within: 30m}\n";
+        let start = |id: &str, m: i64, job: &str| ev(id, m, &[("msg", "started"), ("job", job)]);
+        let done = |id: &str, m: i64, job: &str| ev(id, m, &[("msg", "done"), ("job", job)]);
+        let mut c = Correlator::new(rules(y));
+        assert!(c.push(start("s1", 0, "j1")).is_empty());
+        assert!(c.push(start("s2", 0, "j2")).is_empty());
+        // j1 done in time: fulfilled, nothing said
+        assert!(c.push(done("d1", 10, "j1")).is_empty());
+        // j2 overdue at 31: reported as missing
+        let u = c.tick(at(31));
+        assert!(matches!(&u[..], [Update::Opened(x)] if x.missing && x.key["job"] == "j2"), "{u:?}");
+        // it comes late: resolved
+        let u = c.push(done("d2", 40, "j2"));
+        assert!(matches!(&u[..], [Update::Closed(x)] if x.closed_by == Some(CloseReason::Resolved)), "{u:?}");
+        let all = c.all();
+        assert_eq!(all.iter().find(|x| x.key["job"] == "j1").unwrap().closed_by, Some(CloseReason::Fulfilled));
+        // the pure form agrees
+        let e = [start("s1", 0, "j1"), start("s2", 0, "j2"), done("d1", 10, "j1"), done("d2", 40, "j2")];
+        assert_eq!(correlate_with(&e, &rules(y), &Topology::default(), Some(at(40))), all);
+        // never comes: missing, then closes a window after it was due
+        let out = correlate_with(&[start("s", 0, "j3")], &rules(y), &Topology::default(), Some(at(91)));
+        assert!(out[0].missing && out[0].state == CorrState::Closed);
+    }
+
+    // ── inhibit (C12) ──
+
+    #[test]
+    fn a_switch_down_inhibits_its_port_alerts() {
+        let y = "rules:\n  - name: alert\n    key: [alertname, device]\n    window: 10m\ninhibit:\n  - name: switch-down\n    source: {alertname: SwitchDown}\n    target: {alertname: [PortDown, LinkFlap]}\n    equal: [device]\n";
+        let mut c = Correlator::new(rules(y));
+        let u = c.push(ev("sd", 0, &[("alertname", "SwitchDown"), ("device", "sw1")]));
+        assert!(matches!(&u[..], [Update::Opened(_)]));
+        // same device: inhibited, silent
+        assert!(c.push(ev("p1", 1, &[("alertname", "PortDown"), ("device", "sw1")])).is_empty());
+        assert!(c.push(ev("p2", 2, &[("alertname", "PortDown"), ("device", "sw1")])).is_empty());
+        // another device: reported
+        assert!(matches!(&c.push(ev("p3", 2, &[("alertname", "PortDown"), ("device", "sw2")]))[..], [Update::Opened(x)] if x.inhibited_by.is_none()));
+        let held = c.open().iter().find(|x| x.key["device"] == "sw1" && x.key["alertname"] == "PortDown").unwrap();
+        assert_eq!(held.inhibited_by.as_deref(), Some("alert:SwitchDown/sw1@20261104T100000Z"));
+        assert_eq!(c.stats().inhibited, 1);
+        // the source closes (window) while the port alert still runs → released
+        c.push(ev("p4", 9, &[("alertname", "PortDown"), ("device", "sw1")]));
+        let u = c.tick(at(11));
+        assert!(u.iter().any(|x| matches!(x, Update::Closed(y) if y.key["alertname"] == "SwitchDown")));
+        assert!(u.iter().any(|x| matches!(x, Update::Opened(y) if y.key["alertname"] == "PortDown" && y.inhibited_by.is_none())), "{u:?}");
+    }
+
+    // ── cel (C3) ──
+
+    #[test]
+    fn a_when_expression_narrows_a_rule() {
+        let y = "rules:\n  - name: slow\n    when: 'int(attrs.latency_ms) > 500 && !host.startsWith(\"test\")'\n    key: [host]\n    window: 5m\n";
+        let set = rules(y);
+        assert!(set.rules[0].takes(&ev("a", 0, &[("host", "web1"), ("latency_ms", "900")])));
+        assert!(!set.rules[0].takes(&ev("a", 0, &[("host", "test1"), ("latency_ms", "900")])));
+        assert!(!set.rules[0].takes(&ev("a", 0, &[("host", "web1"), ("latency_ms", "90")])));
+        assert_eq!(RuleSet::from_yaml(&set.to_yaml().unwrap()).unwrap(), set);
+    }
+
+    // ── changes (C18) ──
+
+    #[test]
+    fn a_recent_change_upstream_is_the_cause() {
+        let y = "changes: {match: {kind: change}, asset: asset, lookback: 1h}\nrules:\n  - name: asset\n    match: {kind: fail}\n    key: [asset]\n    asset: asset\n    window: 10m\n";
+        let topo = Topology::new([("web1", vec!["db1"])]);
+        let e = [
+            ev("chg-old", -120, &[("kind", "change"), ("asset", "web1")]),
+            ev("chg-db", -20, &[("kind", "change"), ("asset", "db1")]),
+            ev("chg-web", -10, &[("kind", "change"), ("asset", "web1")]),
+            ev("chg-other", -5, &[("kind", "change"), ("asset", "x9")]),
+            ev("f", 0, &[("kind", "fail"), ("asset", "web1")]),
+        ];
+        let out = correlate_with(&e, &rules(y), &topo, None);
+        let f = out.iter().find(|c| c.rule == "asset").unwrap();
+        assert_eq!(f.cause.as_deref(), Some("chg-web"));
+        assert_eq!(f.changes, ["chg-web", "chg-db"]);
+    }
+
+    #[test]
+    fn every_field_is_deterministic_and_the_forms_agree() {
+        // one file with every new field; the events shuffled give the same
+        // result, and the stream fed in time order gives it too
+        let y = r#"enrich: {by: asset, fields: [site]}
+changes: {match: {kind: change}, lookback: 1h}
+inhibit:
+  - {source: {alertname: SwitchDown}, target: {alertname: PortDown}, equal: [device]}
+rules:
+  - name: down
+    match: {kind: fail, site: {re: '^f'}}
+    when: 'alertname != "Noise"'
+    key: [alertname, device]
+    asset: asset
+    window: 10m
+    max_duration: 30m
+    resolve: {kind: ok}
+  - name: burst
+    match: {kind: burst}
+    key: [device]
+    window: 5m
+    mode: fixed
+    min_count: 2
+  - name: job
+    match: {kind: start}
+    key: [job]
+    window: 1h
+    expect: {match: {kind: done}, within: 20m}
+"#;
+        let set = rules(y);
+        let topo = Topology::new([("web1", vec!["sw1"])]).with_attrs("sw1", [("site", "fra")]).with_attrs("web1", [("site", "fra")]);
+        let fail = |id: &str, m: i64, a: &str, an: &str, dev: &str, asset: &str| ev(id, m, &[("kind", "fail"), ("alertname", an), ("device", dev), ("asset", asset)]).attr("x", a);
+        let mut e = vec![
+            ev("chg", -5, &[("kind", "change"), ("asset", "sw1")]),
+            fail("sd", 0, "1", "SwitchDown", "sw1", "sw1"),
+            fail("pd", 1, "2", "PortDown", "sw1", "web1"),
+            ev("ok", 3, &[("kind", "ok"), ("alertname", "SwitchDown"), ("device", "sw1"), ("asset", "sw1")]),
+            ev("b1", 2, &[("kind", "burst"), ("device", "d1")]),
+            ev("b2", 4, &[("kind", "burst"), ("device", "d1")]),
+            ev("s1", 0, &[("kind", "start"), ("job", "j1")]),
+            ev("s2", 0, &[("kind", "start"), ("job", "j2")]),
+            ev("d1", 10, &[("kind", "done"), ("job", "j1")]),
+        ];
+        let now = Some(at(45));
+        let a = correlate_with(&e, &set, &topo, now);
+        e.reverse();
+        assert_eq!(correlate_with(&e, &set, &topo, now), a);
+        e.rotate_left(4);
+        assert_eq!(correlate_with(&e, &set, &topo, now), a);
+        e.sort_by(|x, y| x.at.cmp(&y.at).then_with(|| x.id.cmp(&y.id)));
+        let mut c = Correlator::new(set.clone()).with_topology(topo.clone());
+        for x in &e {
+            c.push(x.clone());
+        }
+        c.tick(at(45));
+        assert_eq!(c.all(), a);
+        // and the state round-trips with every new field in it
+        let back: Correlator = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(back.all(), a);
+        assert!(a.iter().any(|x| x.missing), "{a:#?}");
+        assert!(a.iter().any(|x| x.closed_by == Some(CloseReason::Fulfilled)));
+        assert!(a.iter().any(|x| x.rule == "burst" && !x.held && x.count == 2));
+        assert!(a.iter().any(|x| x.cause.as_deref() == Some("chg")));
+    }
+
+    #[test]
+    fn rules_without_new_fields_give_what_they_gave() {
+        // the old shape: no new field serialised for an open correlated event
+        let out = correlate(&[ev("a", 0, &[("msg_id", "X0001E"), ("family", "x")])], &rules(BY_MSG));
+        let v = serde_json::to_value(&out[0]).unwrap();
+        let keys: BTreeSet<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, BTreeSet::from(["id", "rule", "key", "count", "first_seen", "last_seen", "members", "state", "window"]));
+        // an old state file (no sources, no changes) reads
+        let c: Correlator = serde_json::from_str(r#"{"rules":{"rules":[]},"open":[],"closed":[]}"#).unwrap();
+        assert!(c.all().is_empty());
     }
 
     #[test]

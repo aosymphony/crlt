@@ -43,7 +43,7 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 ## How the commands are classified
 
 - Every command is **atomic**: one compiled command, one generated card in `specs/run/wf/atomic/` (4 cards).
-- Every command is verb first: `check rules`, `correlate`, `set policy`, `get policy`.
+- Every command is action first: `check rules`, `correlate`, `set policy`, `get policy`.
 - No command writes anything: `check rules` and `correlate` read their files and print; only `set policy` stores (a parameter policy, the fleet's).
 
 ## check rules
@@ -52,9 +52,9 @@ The rule and the table: ao `docs/md/commands.md`, "The command groups".
 aoex crlt check rules --rules PATH [--output json]
 ```
 
-- Reads a correlation rules file (`{rules: [{name, match, key, window, asset}]}`) and validates it: every rule named, unique and not `unmatched`; every rule keyed (a `key` or an `asset`); every window positive.
-- Lists the rules in the order they take events: name, key, window, asset, the attributes they match on.
-- `--json`: `{file, valid, rules: [{name, key, window, asset, match}]}`.
+- Reads a correlation rules file (`{rules: [{name, match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}], inhibit, enrich, changes}`) and validates it: every rule named, unique and not `unmatched`; every rule keyed (a `key` or an `asset`); every window, `max_duration`, `expect.within` and `changes.lookback` positive; every match test non-empty with known parts and a regular expression that compiles; every `when` expression compiled; `min_count` at least 1; `expect` and `resolve` not in one rule; every inhibition with a source and a target.
+- Lists the rules in the order they take events: name, key, window (and `fixed`, `max`), asset, the attributes they match on, `when`, `resolve`, `min_count`, `expect`; then the inhibitions, the enrichment and the changes.
+- `--json`: `{file, valid, rules: [{name, key, window, asset, match, when?, mode?, max_duration?, resolve?, min_count?, expect?}], inhibit?, enrich?, changes?}`.
 - Exit 0 valid; exit 1 with `CRLT1001E <file>: the rules do not hold — <reason>` when it is not.
 
 ## correlate
@@ -65,15 +65,15 @@ aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--outp
 
 - Folds an event file into correlated events, offline: a dry run of a rule change against events that already happened.
 - `--input`: a JSON array, or one JSON object per line, of `{id, at, attrs}` events; `-` reads stdin. An object that is no event is skipped and said (`CRLT1003W`).
-- `--assets`: the asset-register export (`[{identity, depends_on}]`, the one moni and obsv read); its `depends_on` edges are the topology that folds symptoms under their root for a rule that names an asset.
+- `--assets`: the asset-register export (`[{identity, depends_on, labels, …}]`, the one moni and obsv read); its `depends_on` edges are the topology that folds symptoms under their root for a rule that names an asset; each row's other scalar fields and its `labels` are the asset's attributes for the rules file's `enrich`.
 - `--now`: the clock after the last event (RFC 3339); windows that passed before it close. Empty = the latest event's time.
-- Text: `<events> event(s) → <n> correlated event(s)`, then one line per correlated event (id, state, count, first … last seen, root and symptoms); the ones merged into a root are left out of the text.
-- `--json`: `{events, skipped, correlated: [Correlated]}` — every correlated event, merged ones included (the shape in [`correlation.md`](correlation.md#the-correlated-event)).
+- Text: `<events> event(s) → <n> correlated event(s)`, then one line per correlated event (id, state, count, first … last seen, root and symptoms, `closed by`, `held`, `missing follow-up`, `inhibited by`, `cause`); the ones merged into a root are left out of the text; last the line `compression <ratio>:1 — <rule> <events> → <correlated>, …`.
+- `--json`: `{events, skipped, correlated: [Correlated], stats}` — every correlated event, merged ones included (the shape in [`correlation.md`](correlation.md#the-correlated-event)); `stats` the correlation statistics (events, correlated, ratio, reported, held, inhibited, resolved, merged, missing, clearing, per_rule — [`correlation.md`](correlation.md#statistics)).
 - Exit 0; exit 1 when the rules do not hold (`CRLT1001E`); exit 2 when the events do not read (`CRLT1002E`), `--now` is no time (`CRLT1004E`) or the asset export does not read (`CRLT1005E`).
 
 ## set policy, get policy
 
-- The fleet's parameter policies (ao-clap `policy-lib`), for `check rules` and `correlate`: [`policies.md`](policies.md).
+- The fleet's parameter policies (clap `policy-lib`), for `check rules` and `correlate`: [`policies.md`](policies.md).
 
 ## The messages
 
@@ -90,4 +90,4 @@ aoex crlt correlate --rules PATH --input FILE [--assets FILE] [--now TS] [--outp
 ## The library surface
 
 - The correlator itself is `crlt-lib` (`crlt_lib::correlate`): rules, events, the pure and the incremental form — [`correlation.md`](correlation.md#the-api).
-- Its callers: msgh (re-exports it as `msgh_lib::correlate` for one release), moni, prbl, obsv, wfen and ao-clap (the Results correlation).
+- Its callers: msgh (re-exports it as `msgh_lib::correlate` for one release), moni, prbl, obsv, wfen and clap (the Results correlation).

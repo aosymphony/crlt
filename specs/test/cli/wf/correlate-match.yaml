@@ -1,0 +1,59 @@
+# AO workflow — scenario: correlate-match
+#
+# WHICH EVENTS A RULE TAKES: beside a value, a list and `*`, a rule's
+# `match` tests an attribute — a regular expression (`re`), a negation
+# (`not`), a number (`gt`, `ge`, `lt`, `le`), presence (`exists`) — and a
+# rule may add a CEL expression (`when`). Of six slow-request events only
+# the two of production web hosts above 500 ms without a ticket fold under
+# the rule; the rest pass through. A bad regular expression, an unknown
+# test and an expression that does not compile are refused by `check rules`
+# with CRLT1001E, exit 1.
+name: correlate-match
+description: |-
+  Scenario: crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket; check rules refuses a bad regex, an unknown test and a bad expression (CRLT1001E).
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, the events and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: rules-with-tests-and-an-expression
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: slow\n    match:\n      host: { re: "^web[0-9]+$" }\n      env: { not: [test, dev] }\n      latency_ms: { gt: 500, le: 10000 }\n      ticket: { exists: false }\n    key: [service]\n    window: 10m\n' > "${WORK}/tests.yaml";
+    printf 'rules:\n  - name: slow\n    when: "host.matches(\\"^web[0-9]+$\\") && !(env in [\\"test\\", \\"dev\\"]) && int(latency_ms) > 500 && !has(attrs.ticket)"\n    key: [service]\n    window: 10m\n' > "${WORK}/cel.yaml";
+    printf '{"id": "a", "at": "2026-11-25T10:00:00Z", "attrs": {"service": "shop", "host": "web1", "env": "prod", "latency_ms": "900"}}\n{"id": "b", "at": "2026-11-25T10:01:00Z", "attrs": {"service": "shop", "host": "web2", "latency_ms": "700"}}\n{"id": "c", "at": "2026-11-25T10:02:00Z", "attrs": {"service": "shop", "host": "db1", "env": "prod", "latency_ms": "900"}}\n{"id": "d", "at": "2026-11-25T10:03:00Z", "attrs": {"service": "shop", "host": "web3", "env": "test", "latency_ms": "900"}}\n{"id": "e", "at": "2026-11-25T10:04:00Z", "attrs": {"service": "shop", "host": "web4", "env": "prod", "latency_ms": "200"}}\n{"id": "f", "at": "2026-11-25T10:05:00Z", "attrs": {"service": "shop", "host": "web5", "env": "prod", "latency_ms": "900", "ticket": "T-7"}}\n' > "${WORK}/slow.jsonl"
+- name: only-the-matching-events-fold
+  depends_on: [rules-with-tests-and-an-expression]
+  command: >-
+    set -e;
+    for r in tests cel; do
+    aoex crlt check rules --rules "${WORK}/$r.yaml" > /dev/null;
+    aoex crlt correlate --rules "${WORK}/$r.yaml" --input "${WORK}/slow.jsonl" --output json > "${WORK}/$r.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; s=[x for x in c if x["rule"]=="slow"];
+    assert len(s)==1 and s[0]["members"]==["a","b"], c; assert sorted(m for x in c if x["rule"]=="unmatched" for m in x["members"])==["c","d","e","f"], c' "${WORK}/$r.json";
+    done;
+    aoex crlt check rules --rules "${WORK}/cel.yaml" | grep -q 'when host.matches'
+- name: bad-tests-and-expressions-are-refused
+  depends_on: [only-the-matching-events-fold]
+  command: >-
+    set -e;
+    printf 'rules:\n  - name: a\n    match: { host: { re: "(" } }\n    key: [x]\n    window: 1m\n' > "${WORK}/badre.yaml";
+    printf 'rules:\n  - name: a\n    match: { host: { regex: "x" } }\n    key: [x]\n    window: 1m\n' > "${WORK}/badtest.yaml";
+    printf 'rules:\n  - name: a\n    when: "host =="\n    key: [x]\n    window: 1m\n' > "${WORK}/badwhen.yaml";
+    for n in badre badtest badwhen; do
+    rc=0; aoex crlt check rules --rules "${WORK}/$n.yaml" 2> "${WORK}/$n.err" > /dev/null || rc=$?;
+    test "$rc" -eq 1 || { echo "$n: exit $rc"; exit 1; };
+    grep -q "^CRLT1001E ${WORK}/$n.yaml: the rules do not hold" "${WORK}/$n.err";
+    done;
+    grep -q 'when' "${WORK}/badwhen.err"
+edges:
+- from: rules-with-tests-and-an-expression
+  to: only-the-matching-events-fold
+- from: only-the-matching-events-fold
+  to: bad-tests-and-expressions-are-refused

@@ -6,11 +6,12 @@
 # seen the storm's ends; an event no rule takes passes through as its own
 # (rule `unmatched`, closed). With `--now` an hour later every window has
 # passed and the correlated event is closed. Objects that are no event are
-# skipped and said (CRLT1003W); a missing event file is refused (CRLT1002E,
+# skipped and said (CRLT1003W); the statistics say 40 events to 1 for the
+# rule; a missing event file is refused (CRLT1002E,
 # exit 2), a bad `--now` too (CRLT1004E, exit 2). Nothing is written.
 name: correlate-storm
 description: |-
-  Scenario: crlt correlate — a storm of forty failures folded into one correlated event (count 40), an unmatched event passed through, --now closing the window, skipped objects said, a missing file and a bad --now refused.
+  Scenario: crlt correlate — a storm of forty failures folded into one correlated event (count 40), an unmatched event passed through, the statistics 40:1 for the rule, --now closing the window, skipped objects said, a missing file and a bad --now refused.
 runner: shell
 variables:
   WORK: ''   # the scratch for the rules, the events and captures. Required.
@@ -43,9 +44,10 @@ tasks:
     assert len(s)==1 and len(u)==1 and len(c)==2, c; s=s[0];
     assert s["count"]==40 and s["members"][0]=="pack-00" and s["members"][-1]=="pack-39", s;
     assert s["first_seen"]=="2026-11-25T10:00:00Z" and s["last_seen"]=="2026-11-25T10:19:30Z", s;
-    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKGM1042E","family":"pkgm"}, s;
-    assert s["id"]=="same-failure:pkgm/PKGM1042E@20261125T100000Z", s["id"];
-    assert u[0]["members"]==["info-1"] and u[0]["state"]=="closed", u' "${WORK}/out.json";
+    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKMG1042E","family":"pkmg"}, s;
+    assert s["id"]=="same-failure:pkmg/PKMG1042E@20261125T100000Z", s["id"];
+    assert u[0]["members"]==["info-1"] and u[0]["state"]=="closed", u;
+    st=v["stats"]; assert st["per_rule"]["same-failure"]=={"events":40,"correlated":1} and st["events"]==41 and st["correlated"]==2 and st["ratio"]==20.5, st' "${WORK}/out.json";
     aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" > "${WORK}/out.txt" 2>/dev/null;
     grep -q '^41 event(s) → 2 correlated event(s) (1 skipped)$' "${WORK}/out.txt";
     grep -q 'same-failure:pkgm/PKGM1042E@20261125T100000Z  open  count 40' "${WORK}/out.txt"

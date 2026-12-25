@@ -1,0 +1,58 @@
+# AO workflow — scenario: correlate-context
+#
+# WHAT A RULES FILE ADDS AROUND ITS RULES: an inhibition — while a switch's
+# SwitchDown alert is open, the PortDown alerts of the same device are
+# inhibited (`inhibited_by` names the switch's correlated event, not
+# reported), those of another device are not; enrichment — events carry
+# only their asset, the asset export gives each its service and site, and a
+# rule keyed on the service folds them; changes — a deployment on the
+# database ten minutes before the web server fails, the web server depending
+# on the database, is the failure's `cause`. Nothing is written.
+name: correlate-context
+description: |-
+  Scenario: crlt correlate — a switch-down alert inhibits the port alerts of its device (inhibited_by); the asset export's service and site enrich events before matching; a recent change upstream becomes the correlated event's cause.
+runner: shell
+variables:
+  WORK: ''   # the scratch for the rules, events, assets and captures. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single
+audience: quick
+tasks:
+- name: alerts-assets-and-changes
+  command: >-
+    set -e; mkdir -p "${WORK}";
+    printf 'rules:\n  - name: alert\n    key: [alertname, device]\n    window: 10m\ninhibit:\n  - name: switch-down\n    source: { alertname: SwitchDown }\n    target: { alertname: [PortDown, LinkFlap] }\n    equal: [device]\n' > "${WORK}/inhibit.yaml";
+    printf '{"id": "sd", "at": "2026-11-25T10:00:00Z", "attrs": {"alertname": "SwitchDown", "device": "sw1"}}\n{"id": "p1", "at": "2026-11-25T10:01:00Z", "attrs": {"alertname": "PortDown", "device": "sw1", "port": "1"}}\n{"id": "p2", "at": "2026-11-25T10:02:00Z", "attrs": {"alertname": "PortDown", "device": "sw2", "port": "1"}}\n' > "${WORK}/alerts.jsonl";
+    printf 'enrich: { by: asset, fields: [service, site] }\nchanges: { match: { kind: change }, asset: asset, lookback: 1h }\nrules:\n  - name: by-service\n    match: { kind: fail, site: fra }\n    key: [service]\n    asset: asset\n    window: 10m\n' > "${WORK}/context.yaml";
+    printf '[{"identity": "db1", "kind": "server", "depends_on": [], "labels": {"service": "shop", "site": "fra"}},\n {"identity": "web1", "kind": "server", "depends_on": ["db1"], "labels": {"service": "shop", "site": "fra"}},\n {"identity": "web9", "kind": "server", "depends_on": [], "labels": {"service": "blog", "site": "muc"}}]\n' > "${WORK}/assets.json";
+    printf '{"id": "deploy-db1", "at": "2026-11-25T09:50:00Z", "attrs": {"kind": "change", "asset": "db1"}}\n{"id": "http@web1", "at": "2026-11-25T10:00:00Z", "attrs": {"kind": "fail", "asset": "web1"}}\n{"id": "http@web9", "at": "2026-11-25T10:01:00Z", "attrs": {"kind": "fail", "asset": "web9"}}\n' > "${WORK}/fails.jsonl"
+- name: a-switch-down-inhibits-its-ports
+  depends_on: [alerts-assets-and-changes]
+  command: >-
+    set -e;
+    aoex crlt check rules --rules "${WORK}/inhibit.yaml" | grep -q 'inhibit switch-down: source alertname → target alertname  equal \[device\]';
+    aoex crlt correlate --rules "${WORK}/inhibit.yaml" --input "${WORK}/alerts.jsonl" --output json > "${WORK}/inhibit.json";
+    python3 -c 'import json,sys; v=json.load(open(sys.argv[1])); by={x["key"]["device"]+"/"+x["key"]["alertname"]: x for x in v["correlated"]};
+    assert by["sw1/PortDown"]["inhibited_by"]=="alert:SwitchDown/sw1@20261125T100000Z", by;
+    assert "inhibited_by" not in by["sw2/PortDown"] and "inhibited_by" not in by["sw1/SwitchDown"], by;
+    assert v["stats"]["inhibited"]==1 and v["stats"]["reported"]==2, v["stats"]' "${WORK}/inhibit.json"
+- name: enrichment-and-the-cause
+  depends_on: [a-switch-down-inhibits-its-ports]
+  command: >-
+    set -e;
+    aoex crlt check rules --rules "${WORK}/context.yaml" | grep -q 'enrich by asset  fields \[service, site\]';
+    aoex crlt correlate --rules "${WORK}/context.yaml" --input "${WORK}/fails.jsonl" --assets "${WORK}/assets.json" --output json > "${WORK}/context.json";
+    python3 -c 'import json,sys; c=json.load(open(sys.argv[1]))["correlated"]; s=[x for x in c if x["rule"]=="by-service"];
+    assert len(s)==1 and s[0]["members"]==["http@web1"] and s[0]["key"]=={"asset":"web1","service":"shop"}, c;
+    assert s[0]["cause"]=="deploy-db1" and s[0]["changes"]==["deploy-db1"], s[0];
+    assert any(x["rule"]=="unmatched" and x["members"]==["http@web9"] for x in c), c' "${WORK}/context.json";
+    aoex crlt correlate --rules "${WORK}/context.yaml" --input "${WORK}/fails.jsonl" --assets "${WORK}/assets.json" | grep -q 'cause deploy-db1'
+edges:
+- from: alerts-assets-and-changes
+  to: a-switch-down-inhibits-its-ports
+- from: a-switch-down-inhibits-its-ports
+  to: enrichment-and-the-cause

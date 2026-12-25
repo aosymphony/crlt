@@ -14,9 +14,9 @@ parameters:
 variables:
   WORKFLOW: 'wfen'  # wfen | queue — the workflow engine that runs this card
   WORKLOAD: 'wlen'  # wlen | slurm — the workload engine that places its work
-  RULES: ''  # The correlation rules file (`{rules: [{name, match, key, window, asset}]}`)
+  RULES: ''  # The correlation rules file (`{rules: [{name, match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}], inhibit, enrich, changes}`)
   INPUT: ''  # The events: a JSON array or JSON lines of `{id, at, attrs}`; `-` = stdin
-  ASSETS: ''  # The asset-register export whose `depends_on` edges are the topology (`[{identity, depends_on}]`); empty = no topology
+  ASSETS: ''  # The asset-register export whose `depends_on` edges are the topology and whose fields and labels are the assets' attributes (`[{identity, depends_on, labels, …}]`); empty = no topology
   NOW: ''  # The clock after the last event (RFC 3339): windows that passed before it close; empty = the latest event's time
   OUTPUT: 'text'  # JSON instead of text — text | json
   TIME_LIMIT: ''  # the step's time limit (90s, 30m, 2h); empty = none — wlen ends the step at it

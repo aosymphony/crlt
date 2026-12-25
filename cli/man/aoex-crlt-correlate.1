@@ -8,17 +8,17 @@ aoex\-crlt\-correlate \- Fold an event file into correlated events, offline
 .SH DESCRIPTION
 Fold an event file into correlated events, offline.
 .PP
-The events (a JSON array, or one JSON object per line: `{id, at, attrs}`) are folded by the rules in time order (then by id); the asset export\*(Aqs `depends_on` edges turn on root/symptom folding for rules that name an asset; `\-\-now` closes the windows that passed before it. Nothing is written — a dry run of a rule change against events that already happened. Exit 1 when the rules do not hold, 2 when a file does not read.
+The events (a JSON array, or one JSON object per line: `{id, at, attrs}`) are folded by the rules in time order (then by id); the asset export\*(Aqs `depends_on` edges turn on root/symptom folding for rules that name an asset; `\-\-now` closes the windows that passed before it (and reports overdue expected follow\-ups). The export\*(Aqs other fields and labels are the assets\*(Aq attributes for a rules file\*(Aqs `enrich`. The result carries the statistics: events in, correlated events out, the compression ratio and the hits per rule. Nothing is written — a dry run of a rule change against events that already happened. Exit 1 when the rules do not hold, 2 when a file does not read.
 .SH OPTIONS
 .TP
 \fB\-\-rules\fR \fI<RULES>\fR
-The correlation rules file (`{rules: [{name, match, key, window, asset}]}`)
+The correlation rules file (`{rules: [{name, match, when, key, window, mode, max_duration, asset, resolve, min_count, expect}], inhibit, enrich, changes}`)
 .TP
 \fB\-\-input\fR \fI<INPUT>\fR
 The events: a JSON array or JSON lines of `{id, at, attrs}`; `\-` = stdin
 .TP
 \fB\-\-assets\fR \fI<ASSETS>\fR
-The asset\-register export whose `depends_on` edges are the topology (`[{identity, depends_on}]`); empty = no topology
+The asset\-register export whose `depends_on` edges are the topology and whose fields and labels are the assets\*(Aq attributes (`[{identity, depends_on, labels, …}]`); empty = no topology
 .TP
 \fB\-\-now\fR \fI<NOW>\fR
 The clock after the last event (RFC 3339): windows that passed before it close; empty = the latest event\*(Aqs time

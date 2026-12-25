@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use chrono::{DateTime, Utc};
 use clap::{Parser, Subcommand};
-use crlt_lib::correlate::{correlate_with, format_window, Correlated, CorrState, Event, RuleSet, Topology};
+use crlt_lib::correlate::{correlate_with, format_window, Correlated, CorrState, Event, RuleSet, Stats, Topology};
 use serde_json::{json, Value};
 
 /// The family's message catalog (CRLT<NNNN><severity>).
@@ -45,13 +45,18 @@ enum Top {
     /// attrs}`) are folded by the rules in time order (then by id); the
     /// asset export's `depends_on` edges turn on root/symptom folding for
     /// rules that name an asset; `--now` closes the windows that passed
-    /// before it. Nothing is written — a dry run of a rule change against
-    /// events that already happened. Exit 1 when the rules do not hold, 2
-    /// when a file does not read.
+    /// before it (and reports overdue expected follow-ups). The export's
+    /// other fields and labels are the assets' attributes for a rules
+    /// file's `enrich`. The result carries the statistics: events in,
+    /// correlated events out, the compression ratio and the hits per rule.
+    /// Nothing is written — a dry run of a rule change against events that
+    /// already happened. Exit 1 when the rules do not hold, 2 when a file
+    /// does not read.
     #[command(after_long_help = "Examples:\n  aoex crlt correlate --rules rules.yaml --input events.jsonl\n  aoex crlt correlate --rules rules.yaml --input events.json --assets assets.json --now 2026-11-25T12:00:00Z --output json")]
     Correlate {
-        /// The correlation rules file (`{rules: [{name, match, key,
-        /// window, asset}]}`).
+        /// The correlation rules file (`{rules: [{name, match, when, key,
+        /// window, mode, max_duration, asset, resolve, min_count, expect}],
+        /// inhibit, enrich, changes}`).
         #[arg(long, value_name = "RULES")]
         rules: PathBuf,
         /// The events: a JSON array or JSON lines of `{id, at, attrs}`;
@@ -59,7 +64,8 @@ enum Top {
         #[arg(long, value_name = "INPUT")]
         input: PathBuf,
         /// The asset-register export whose `depends_on` edges are the
-        /// topology (`[{identity, depends_on}]`); empty = no topology.
+        /// topology and whose fields and labels are the assets' attributes
+        /// (`[{identity, depends_on, labels, …}]`); empty = no topology.
         #[arg(long, value_name = "ASSETS")]
         assets: Option<PathBuf>,
         /// The clock after the last event (RFC 3339): windows that passed
@@ -89,12 +95,16 @@ enum CheckCmd {
     /// Read and validate a correlation rules file.
     ///
     /// Every rule named (unique, not `unmatched`), keyed (a key or an
-    /// asset) and with a positive window; the rules listed in the order
-    /// they take events. Exit 1 when the file does not hold.
+    /// asset), with a positive window, every match test and `when`
+    /// expression compiled (regex, CEL), `max_duration`, `min_count`,
+    /// `expect`, `resolve` in range; inhibitions, enrichment and changes
+    /// complete; the rules listed in the order they take events. Exit 1
+    /// when the file does not hold.
     #[command(after_long_help = "Examples:\n  aoex crlt check rules --rules $AO_HOME/config/moni/correlation.yaml\n  aoex crlt check rules --rules rules.yaml --output json")]
     Rules {
-        /// The correlation rules file (`{rules: [{name, match, key,
-        /// window, asset}]}`).
+        /// The correlation rules file (`{rules: [{name, match, when, key,
+        /// window, mode, max_duration, asset, resolve, min_count, expect}],
+        /// inhibit, enrich, changes}`).
         #[arg(long, value_name = "RULES")]
         rules: PathBuf,
         /// JSON instead of text.
@@ -213,14 +223,33 @@ fn read_events(text: &str) -> Result<(Vec<Event>, usize), String> {
     Ok((events, skipped))
 }
 
-/// The asset-register export's `depends_on` edges (`[{identity, depends_on}]`).
+/// The asset-register export: its `depends_on` edges are the topology;
+/// each row's other scalar fields and its `labels` are the asset's
+/// attributes (a field before a label of the same name).
 fn topology_of(text: &str) -> Result<Topology, String> {
     let rows: Vec<Value> = serde_json::from_str(text).map_err(|e| format!("not a JSON array: {e}"))?;
-    Ok(Topology::new(rows.iter().filter_map(|r| {
+    let mut t = Topology::new(rows.iter().filter_map(|r| {
         let id = r["identity"].as_str()?.to_string();
         let ups: Vec<String> = r["depends_on"].as_array().map(|a| a.iter().filter_map(|u| u.as_str().map(String::from)).collect()).unwrap_or_default();
         Some((id, ups))
-    })))
+    }));
+    for r in &rows {
+        let (Some(id), Some(obj)) = (r["identity"].as_str(), r.as_object()) else { continue };
+        let scalar = |v: &Value| match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Number(n) => Some(n.to_string()),
+            Value::Bool(b) => Some(b.to_string()),
+            _ => None,
+        };
+        let mut attrs: Vec<(String, String)> = obj.iter().filter(|(k, _)| !matches!(k.as_str(), "identity" | "depends_on" | "labels")).filter_map(|(k, v)| Some((k.clone(), scalar(v)?))).collect();
+        if let Some(l) = r["labels"].as_object() {
+            attrs.extend(l.iter().filter(|(k, _)| !obj.contains_key(k.as_str())).filter_map(|(k, v)| Some((k.clone(), scalar(v)?))));
+        }
+        if !attrs.is_empty() {
+            t = t.with_attrs(id, attrs);
+        }
+    }
+    Ok(t)
 }
 
 /// A result: its JSON and its text.
@@ -241,19 +270,84 @@ fn check_rules_report(path: &Path, set: &RuleSet) -> Report {
     let rules: Vec<Value> = set
         .rules
         .iter()
-        .map(|r| json!({ "name": r.name, "key": r.key, "window": format_window(r.window), "asset": r.asset, "match": r.matches.keys().collect::<Vec<_>>() }))
+        .map(|r| {
+            let mut v = json!({ "name": r.name, "key": r.key, "window": format_window(r.window), "asset": r.asset, "match": r.matches.keys().collect::<Vec<_>>() });
+            let o = v.as_object_mut().expect("an object");
+            if let Some(w) = &r.when {
+                o.insert("when".into(), json!(w.source()));
+            }
+            if r.mode != crlt_lib::WindowMode::Sliding {
+                o.insert("mode".into(), json!("fixed"));
+            }
+            if let Some(m) = r.max_duration {
+                o.insert("max_duration".into(), json!(format_window(m)));
+            }
+            if !r.resolve.is_empty() {
+                o.insert("resolve".into(), json!(r.resolve.keys().collect::<Vec<_>>()));
+            }
+            if let Some(n) = r.min_count {
+                o.insert("min_count".into(), json!(n));
+            }
+            if let Some(x) = &r.expect {
+                o.insert("expect".into(), json!({ "match": x.matches.keys().collect::<Vec<_>>(), "within": format_window(x.within) }));
+            }
+            v
+        })
         .collect();
     let mut text = format!("{}: {} rule(s), valid — the first rule that takes an event correlates it", path.display(), set.rules.len());
     for r in &set.rules {
         text.push_str(&format!("\n  {:<20} key [{}]  window {}", r.name, r.key.join(", "), format_window(r.window)));
+        if r.mode != crlt_lib::WindowMode::Sliding {
+            text.push_str(" fixed");
+        }
+        if let Some(m) = r.max_duration {
+            text.push_str(&format!("  max {}", format_window(m)));
+        }
         if let Some(a) = &r.asset {
             text.push_str(&format!("  asset {a}"));
         }
         if !r.matches.is_empty() {
             text.push_str(&format!("  match {}", r.matches.keys().cloned().collect::<Vec<_>>().join(", ")));
         }
+        if let Some(w) = &r.when {
+            text.push_str(&format!("  when {}", w.source()));
+        }
+        if !r.resolve.is_empty() {
+            text.push_str(&format!("  resolve {}", r.resolve.keys().cloned().collect::<Vec<_>>().join(", ")));
+        }
+        if let Some(n) = r.min_count {
+            text.push_str(&format!("  min_count {n}"));
+        }
+        if let Some(x) = &r.expect {
+            text.push_str(&format!("  expect {} within {}", x.matches.keys().cloned().collect::<Vec<_>>().join(", "), format_window(x.within)));
+        }
     }
-    Report { json: json!({ "file": path.display().to_string(), "valid": true, "rules": rules }), text }
+    for (i, x) in set.inhibit.iter().enumerate() {
+        let n = x.name.clone().unwrap_or_else(|| format!("#{}", i + 1));
+        text.push_str(&format!(
+            "\n  inhibit {n}: source {} → target {}  equal [{}]",
+            x.source.keys().cloned().collect::<Vec<_>>().join(", "),
+            x.target.keys().cloned().collect::<Vec<_>>().join(", "),
+            x.equal.join(", ")
+        ));
+    }
+    if let Some(x) = &set.enrich {
+        text.push_str(&format!("\n  enrich by {}  fields [{}]", x.by, if x.fields.is_empty() { "all".to_string() } else { x.fields.join(", ") }));
+    }
+    if let Some(x) = &set.changes {
+        text.push_str(&format!("\n  changes match {}  asset {}  lookback {}", x.matches.keys().cloned().collect::<Vec<_>>().join(", "), x.asset, format_window(x.lookback)));
+    }
+    let mut j = json!({ "file": path.display().to_string(), "valid": true, "rules": rules });
+    if !set.inhibit.is_empty() {
+        j["inhibit"] = json!(set.inhibit.iter().map(|x| json!({ "name": x.name, "source": x.source.keys().collect::<Vec<_>>(), "target": x.target.keys().collect::<Vec<_>>(), "equal": x.equal })).collect::<Vec<_>>());
+    }
+    if let Some(x) = &set.enrich {
+        j["enrich"] = json!({ "by": x.by, "fields": x.fields });
+    }
+    if let Some(x) = &set.changes {
+        j["changes"] = json!({ "match": x.matches.keys().collect::<Vec<_>>(), "asset": x.asset, "lookback": format_window(x.lookback) });
+    }
+    Report { json: j, text }
 }
 
 fn state(s: CorrState) -> &'static str {
@@ -265,6 +359,7 @@ fn state(s: CorrState) -> &'static str {
 
 fn correlate_report(out: &[Correlated], events: usize, skipped: usize) -> Report {
     let live: Vec<&Correlated> = out.iter().filter(|c| c.merged_into.is_none()).collect();
+    let stats = Stats::of(out);
     let mut text = format!("{events} event(s) → {} correlated event(s)", live.len());
     if skipped > 0 {
         text.push_str(&format!(" ({skipped} skipped)"));
@@ -281,9 +376,26 @@ fn correlate_report(out: &[Correlated], events: usize, skipped: usize) -> Report
         if let Some(r) = &c.root {
             text.push_str(&format!("  root {r}  symptoms {}", c.symptoms.join(", ")));
         }
+        if let Some(why) = c.closed_by {
+            text.push_str(&format!("  closed by {}", serde_json::to_value(why).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()));
+        }
+        if c.held {
+            text.push_str("  held");
+        }
+        if c.missing {
+            text.push_str("  missing follow-up");
+        }
+        if let Some(i) = &c.inhibited_by {
+            text.push_str(&format!("  inhibited by {i}"));
+        }
+        if let Some(x) = &c.cause {
+            text.push_str(&format!("  cause {x}"));
+        }
     }
+    let per_rule: Vec<String> = stats.per_rule.iter().map(|(r, s)| format!("{r} {} → {}", s.events, s.correlated)).collect();
+    text.push_str(&format!("\ncompression {}:1 — {}", stats.ratio, per_rule.join(", ")));
     Report {
-        json: json!({ "events": events, "skipped": skipped, "correlated": out }),
+        json: json!({ "events": events, "skipped": skipped, "correlated": out, "stats": stats }),
         text,
     }
 }
@@ -394,6 +506,43 @@ mod tests {
         let (events, _) = read_events(r#"{"id":"a","at":"2026-11-25T10:00:00Z","attrs":{"asset":"sw1"}}"#).unwrap();
         let out = correlate_with(&events, &set, &Topology::default(), parse_now("2026-11-25T11:00:00Z"));
         assert_eq!(out[0].state, CorrState::Closed);
+    }
+
+    #[test]
+    fn correlate_reports_the_statistics() {
+        let set = RuleSet::from_yaml(RULES).unwrap();
+        let lines: String = (0..4)
+            .map(|i| format!("{{\"id\":\"e{i}\",\"at\":\"2026-11-25T10:0{i}:00Z\",\"attrs\":{{\"msg_id\":\"PKMG1042E\",\"family\":\"pkmg\",\"severity\":\"E\"}}}}\n"))
+            .collect();
+        let (events, _) = read_events(&lines).unwrap();
+        let out = correlate_with(&events, &set, &Topology::default(), None);
+        let r = correlate_report(&out, events.len(), 0);
+        assert_eq!(r.json["stats"]["ratio"], 4.0);
+        assert_eq!(r.json["stats"]["per_rule"]["same-failure"]["events"], 4);
+        assert!(r.text.ends_with("compression 4:1 — same-failure 4 → 1"), "{}", r.text);
+    }
+
+    #[test]
+    fn the_asset_export_gives_attributes_for_enrichment() {
+        let t = topology_of(r#"[{"identity":"web1","kind":"server","depends_on":["sw1"],"labels":{"service":"shop","kind":"label-loses"},"site":"fra","n":3}]"#).unwrap();
+        assert_eq!(t.depends_on["web1"], ["sw1"]);
+        let a = &t.attrs["web1"];
+        assert_eq!((a["kind"].as_str(), a["service"].as_str(), a["site"].as_str(), a["n"].as_str()), ("server", "shop", "fra", "3"));
+        assert!(!a.contains_key("depends_on") && !a.contains_key("identity"));
+    }
+
+    #[test]
+    fn check_rules_lists_the_new_fields() {
+        let y = "rules:\n  - name: r\n    match: {host: {re: '^web'}}\n    when: 'size(host) > 2'\n    key: [host]\n    window: 10m\n    mode: fixed\n    max_duration: 1h\n    resolve: {state: ok}\n    min_count: 2\ninhibit:\n  - name: sd\n    source: {a: SwitchDown}\n    target: {a: PortDown}\n    equal: [device]\nenrich: {by: asset}\nchanges: {match: {kind: change}, lookback: 1h}\n";
+        let set = RuleSet::from_yaml(y).unwrap();
+        let r = check_rules_report(Path::new("r.yaml"), &set);
+        assert_eq!(r.json["rules"][0]["max_duration"], "1h");
+        assert_eq!(r.json["rules"][0]["when"], "size(host) > 2");
+        assert_eq!(r.json["inhibit"][0]["equal"][0], "device");
+        assert_eq!(r.json["changes"]["asset"], "asset");
+        for part in ["window 10m fixed  max 1h", "resolve state", "min_count 2", "inhibit sd: source a → target a  equal [device]", "enrich by asset  fields [all]", "changes match kind  asset asset  lookback 1h"] {
+            assert!(r.text.contains(part), "{part} in {}", r.text);
+        }
     }
 
     #[test]

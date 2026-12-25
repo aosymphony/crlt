@@ -10,4 +10,4 @@ topic: providers
 ## Where its inputs come from
 
 - Events: msgh's message records (`Event::from_record`), moni's problems, obsv's alert-manager alerts, wfen's failed runs — each family makes its own objects events.
-- The topology: the asset-register export of discovery (ao-disc, `AssetRow.depends_on`), read by moni and obsv (`--assets`) and by `aoex crlt correlate --assets`.
+- The topology: the asset-register export of discovery (disc, `AssetRow.depends_on`), read by moni and obsv (`--assets`) and by `aoex crlt correlate --assets`.
