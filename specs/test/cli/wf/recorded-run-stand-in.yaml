@@ -1,0 +1,59 @@
+# AO workflow — scenario: recorded-run-stand-in
+#
+# THE RECORDED-RUN SCRIPT, PROVED WITHOUT AN ALERTMANAGER: `scripts/
+# recorded-run.sh` fires an alert storm into a real Alertmanager, reads it
+# back and folds it with the dependencies of an asset-register export. Here
+# the Alertmanager is a STAND-IN — a saved answer of GET /api/v2/alerts
+# (fixtures/recorded-run/alerts.json, taken from an Alertmanager 0.27.0) —
+# so the script's own work is what is tested: the storm built from the
+# export (the asset with the most dependants and all below it), the alerts
+# turned into events, the fold under the root, the record written, and the
+# verdict: a run against a stand-in is exit 3 and `recorded: false`, never a
+# recorded run. An export without a dependency and a root the export does
+# not hold are refused with exit 2.
+name: recorded-run-stand-in
+description: |-
+  Scenario: crlt scripts/recorded-run.sh with a saved Alertmanager answer — 8 alerts of a root and its 3 dependants become 8 events and fold into one correlated event under the root; the record says stand-in (exit 3, recorded false); an export without depends_on and an unknown --root are refused (exit 2).
+runner: shell
+variables:
+  FIXTURES: ''  # the committed fixtures dir (recorded-run/). Required.
+  SUITE_DIR: '' # specs/test/cli of the checkout (the script is beside it). Required.
+  WORK: ''      # the scratch for the records. Required.
+sandbox:
+  env:
+    WORK: $CASE_TMP/work
+    AO_HOME: $CASE_TMP/appl
+    AO_DATA: $CASE_TMP/data
+tier: single-fake
+audience: quick
+tasks:
+- name: a-stand-in-run-folds-and-says-what-it-is
+  command: >-
+    set -e; mkdir -p "${WORK}"; script="${SUITE_DIR}/../../../scripts/recorded-run.sh";
+    rc=0; bash "$script" --assets "${FIXTURES}/recorded-run/assets.json" --alerts-file "${FIXTURES}/recorded-run/alerts.json" --out "${WORK}/rec" > "${WORK}/run.txt" 2> "${WORK}/run.err" || rc=$?;
+    test "$rc" -eq 3 || { echo "exit $rc"; cat "${WORK}/run.err"; exit 1; };
+    grep -q 'Verdict: ran against a stand-in' "${WORK}/run.txt";
+    python3 -c 'import json,sys; r=json.load(open(sys.argv[1]+"/record.json"));
+    assert r["recorded"] is False and r["alertmanager"]["source"]=="stand-in", r;
+    assert r["assets"]["root"]=="sw1" and r["assets"]["dependants"]==3 and r["assets"]["rows"]==5, r;
+    assert r["events"]==8 and r["correlated"]==1 and r["folded_under_the_root"] is True, r;
+    v=json.load(open(sys.argv[1]+"/result.json")); c=[x for x in v["correlated"] if "merged_into" not in x];
+    assert len(c)==1 and c[0]["root"]=="sw1" and sorted(c[0]["symptoms"])==["db1","web1","web2"] and c[0]["count"]==8, c;
+    e=[json.loads(l) for l in open(sys.argv[1]+"/events.jsonl")];
+    assert len(e)==8 and all(x["attrs"]["asset"] in ("sw1","web1","web2","db1") and "@" in x["id"] for x in e), e' "${WORK}/rec";
+    for f in alerts.json events.jsonl rules.yaml result.json record.json record.md assets.sha256; do test -s "${WORK}/rec/$f"; done;
+    grep -q 'STAND-IN' "${WORK}/rec/record.md"
+- name: what-cannot-be-a-storm-is-refused
+  depends_on: [a-stand-in-run-folds-and-says-what-it-is]
+  command: >-
+    set -e; script="${SUITE_DIR}/../../../scripts/recorded-run.sh";
+    printf '[{"identity": "a"}, {"identity": "b", "depends_on": []}]\n' > "${WORK}/flat.json";
+    rc=0; bash "$script" --assets "${WORK}/flat.json" --alerts-file "${FIXTURES}/recorded-run/alerts.json" --out "${WORK}/flat" 2> "${WORK}/flat.err" > /dev/null || rc=$?;
+    test "$rc" -eq 2; grep -q 'no asset another one depends on' "${WORK}/flat.err";
+    rc=0; bash "$script" --assets "${FIXTURES}/recorded-run/assets.json" --root nope --alerts-file "${FIXTURES}/recorded-run/alerts.json" --out "${WORK}/nope" 2> "${WORK}/nope.err" > /dev/null || rc=$?;
+    test "$rc" -eq 2; grep -q 'is no asset of the export' "${WORK}/nope.err";
+    rc=0; bash "$script" --out "${WORK}/none" 2> "${WORK}/none.err" > /dev/null || rc=$?;
+    test "$rc" -eq 2; grep -q 'names no readable asset-register export' "${WORK}/none.err"
+edges:
+- from: a-stand-in-run-folds-and-says-what-it-is
+  to: what-cannot-be-a-storm-is-refused
