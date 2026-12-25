@@ -752,7 +752,7 @@ mod tests {
     fn correlate_reports_the_statistics() {
         let set = RuleSet::from_yaml(RULES).unwrap();
         let lines: String = (0..4)
-            .map(|i| format!("{{\"id\":\"e{i}\",\"at\":\"2026-11-25T10:0{i}:00Z\",\"attrs\":{{\"msg_id\":\"PKMG1042E\",\"family\":\"pkmg\",\"severity\":\"E\"}}}}\n"))
+            .map(|i| format!("{{\"id\":\"e{i}\",\"at\":\"2026-11-25T10:0{i}:00Z\",\"attrs\":{{\"msg_id\":\"PKGM1042E\",\"family\":\"pkgm\",\"severity\":\"E\"}}}}\n"))
             .collect();
         let (events, _) = read_events(&lines).unwrap();
         let out = correlate_with(&events, &set, &Topology::default(), None);

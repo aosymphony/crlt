@@ -31,7 +31,7 @@ tasks:
     printf 'key: [asset]\nasset: asset\nwindow: 10m\n' > "${WORK}/by-asset.yaml";
     printf 'key: []\nwindow: 10m\n' > "${WORK}/unkeyed.yaml";
     python3 -c 'import json;
-    print("\n".join(json.dumps({"id":"e%d" % i,"at":"2026-11-25T10:0%d:00Z" % i,"attrs":{"msg_id":"PKMG1042E","family":"pkmg","severity":"E"}}) for i in range(6)))' > "${WORK}/day.jsonl"
+    print("\n".join(json.dumps({"id":"e%d" % i,"at":"2026-11-25T10:0%d:00Z" % i,"attrs":{"msg_id":"PKGM1042E","family":"pkgm","severity":"E"}}) for i in range(6)))' > "${WORK}/day.jsonl"
 - name: no-file-yet
   depends_on: [a-rule-and-a-storm]
   command: >-

@@ -44,8 +44,8 @@ tasks:
     assert len(s)==1 and len(u)==1 and len(c)==2, c; s=s[0];
     assert s["count"]==40 and s["members"][0]=="pack-00" and s["members"][-1]=="pack-39", s;
     assert s["first_seen"]=="2026-11-25T10:00:00Z" and s["last_seen"]=="2026-11-25T10:19:30Z", s;
-    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKMG1042E","family":"pkmg"}, s;
-    assert s["id"]=="same-failure:pkmg/PKMG1042E@20261125T100000Z", s["id"];
+    assert s["state"]=="open" and s["window"]=="5m" and s["key"]=={"msg_id":"PKGM1042E","family":"pkgm"}, s;
+    assert s["id"]=="same-failure:pkgm/PKGM1042E@20261125T100000Z", s["id"];
     assert u[0]["members"]==["info-1"] and u[0]["state"]=="closed", u;
     st=v["stats"]; assert st["per_rule"]["same-failure"]=={"events":40,"correlated":1} and st["events"]==41 and st["correlated"]==2 and st["ratio"]==20.5, st' "${WORK}/out.json";
     aoex crlt correlate --rules "${WORK}/rules.yaml" --input "${WORK}/storm.jsonl" > "${WORK}/out.txt" 2>/dev/null;
