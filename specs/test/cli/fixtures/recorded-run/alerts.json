@@ -1,0 +1,210 @@
+[
+ {
+  "annotations": {
+   "summary": "AssetUnreachable on web1 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "294913e3d1f986cf",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetUnreachable",
+   "ao_recorded_run": "fixture",
+   "asset": "web1",
+   "severity": "warning"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:24.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetDown on db1 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "2ae1f728081bf134",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetDown",
+   "ao_recorded_run": "fixture",
+   "asset": "db1",
+   "severity": "critical"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:21.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetDown on web2 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "398a2bf723bbe077",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetDown",
+   "ao_recorded_run": "fixture",
+   "asset": "web2",
+   "severity": "critical"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:25.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetUnreachable on db1 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "7e937ee3ad01a0f3",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetUnreachable",
+   "ao_recorded_run": "fixture",
+   "asset": "db1",
+   "severity": "warning"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:22.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetUnreachable on sw1 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "87bf4841d2559333",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetUnreachable",
+   "ao_recorded_run": "fixture",
+   "asset": "sw1",
+   "severity": "warning"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:20.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetDown on web1 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "bdfaab5c421c8fa8",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetDown",
+   "ao_recorded_run": "fixture",
+   "asset": "web1",
+   "severity": "critical"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:23.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetDown on sw1 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "c967471077c2b204",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetDown",
+   "ao_recorded_run": "fixture",
+   "asset": "sw1",
+   "severity": "critical"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:19.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ },
+ {
+  "annotations": {
+   "summary": "AssetUnreachable on web2 (recorded run of the correlator)"
+  },
+  "endsAt": "2026-12-25T05:20:27.318Z",
+  "fingerprint": "eff9f11422333d02",
+  "generatorURL": "",
+  "labels": {
+   "alertname": "AssetUnreachable",
+   "ao_recorded_run": "fixture",
+   "asset": "web2",
+   "severity": "warning"
+  },
+  "receivers": [
+   {
+    "name": "web.hook"
+   }
+  ],
+  "startsAt": "2026-12-25T05:10:26.318Z",
+  "status": {
+   "inhibitedBy": [],
+   "silencedBy": [],
+   "state": "active"
+  },
+  "updatedAt": "2026-12-25T05:10:27.328Z"
+ }
+]
