@@ -48,7 +48,7 @@ The first rule that takes an event correlates it.
 | `asset` | no | the attribute that names the event's asset; it joins the key and turns on root/symptom folding |
 | `resolve` | no | which events clear (attribute → value, list or test, e.g. `{state: [ok, resolved]}`); the rule never takes a clearing event |
 | `min_count` | no | the correlated event is held (not reported) until it has this many members |
-| `expect` | no | `{match, within}`: the follow-up due after the rule's event; when it does not come, the correlated event is reported `missing` |
+| `expect` | no | `{match, within, report}`: the follow-up due after the rule's event; `report: missing` (the default): when it does not come, the correlated event is reported `missing`; `report: match`: when it comes in time, the correlated event is reported `matched` (a sequence: A followed by B within t) |
 
 Every field but `name`, `key` (or `asset`) and `window` is optional and changes nothing when absent.
 
@@ -100,12 +100,19 @@ match:
 |---|---|
 | values | strings `'…'` or `"…"`, numbers, `true`, `false`, `null`, lists `[a, b]` |
 | attributes | `attrs.name`, `attrs["name-with-dashes"]`, or the bare name; a missing attribute is `null` |
-| operators | `==` `!=` `<` `<=` `>` `>=` `in` `!` `&&` `||`, parentheses |
-| functions | `has(attrs.x)`, `size(x)`, `int(x)`, `double(x)`, `string(x)` |
-| methods | `x.startsWith(s)`, `x.endsWith(s)`, `x.contains(s)`, `x.matches('regex')` (a literal pattern), `x.size()` |
+| attributes of the event itself | `event.at` (its time, a timestamp), `event.id` |
+| operators | `==` `!=` `<` `<=` `>` `>=` `in` `!` `&&` `||`, `+` `-`, parentheses |
+| functions | `has(attrs.x)`, `size(x)`, `int(x)`, `double(x)`, `string(x)`, `timestamp(x)` (an RFC 3339 time), `duration(x)` (`90s`, `10m`, `1h`, `1d` as seconds) |
+| methods | `x.startsWith(s)`, `x.endsWith(s)`, `x.contains(s)`, `x.matches('regex')` (a literal pattern), `x.size()`, `x.split(sep)` (a string as a list, the parts trimmed, empty parts left out) |
+| macros over a list | `l.exists(v, cond)`, `l.all(v, cond)`, `l.map(v, expr)`, `l.filter(v, cond)`; `v` names the element inside the macro |
+| methods of a timestamp | `t.getHours()`, `t.getMinutes()`, `t.getDayOfWeek()` (0 = Sunday), `t.getDate()` (day of the month, from 1), `t.getMonth()` (from 0), `t.getFullYear()`, all in UTC |
 
 - Attributes are strings; a string compares numerically with a number when it reads as one.
-- An expression that cannot be evaluated for an event is not `true`; `&&` and `||` absorb that when the other side decides.
+- An expression that cannot be evaluated for an event is not `true`; `&&` and `||` absorb that when the other side decides, `exists` and `all` when another element decides.
+- Timestamps compare with each other; a timestamp minus a timestamp is a number of seconds; a timestamp plus or minus seconds is a timestamp.
+- `+` adds numbers (a string that reads as a number counts as one) and joins two strings of which one is no number.
+- A literal `timestamp('…')` or `duration('…')` that does not read makes the file not hold; an attribute that does not read as a time makes the expression not `true` for that event.
+- Not built: `exists_one`, maps, a time zone argument of the timestamp methods, `*` `/` `%`, the conditional `? :`.
 - An expression that does not compile makes the file not hold (CRLT1001E).
 
 ```yaml
@@ -132,12 +139,16 @@ match:
 - Until then it is updated: `resolved` lists the cleared subjects, `resolutions` the clearing events.
 - A clearing event with nothing open to clear correlates like any other event (usually it passes through as `unmatched`).
 
-## Thresholds and absence — `min_count`, `expect`
+## Thresholds, absence and sequence — `min_count`, `expect`
 
 - `min_count: N`: the correlated event is `held` — kept, but not reported (no update) — until it has N members; then it is reported (`opened`). Held when its window closes, it closes silently and stays in the result with `held`.
 - `expect: {match, within}`: a correlated event of the rule waits for a follow-up — an event matching `expect.match` with the same key — due `within` after its first member; it is held meanwhile.
 - The follow-up in time closes it silently (`closed_by: fulfilled`).
 - The follow-up overdue: it is reported (`opened`) with `missing: true` and stays open one `window` after it was due; a late follow-up closes it (`closed_by: resolved`).
+- `expect: {match, within, report: match}` is the sequence pattern: A (the rule's event) followed by B (`expect.match`, same key) within `within`.
+- The follow-up in time: the correlated event is reported (`opened`) with `matched: true` and the follow-up's id in `resolutions`; it stays open over its `window`, and a further event of the rule joins it (`updated`).
+- The follow-up not in time: it closes silently (`closed_by: not_followed`, still `held`); a follow-up after that is an event like any other.
+- A sequence rule with `min_count` is reported by the follow-up alone: the count does not hold it back.
 - `expect` and `resolve` exclude each other in one rule (the follow-up is the clearing event).
 
 ## Inhibition — `inhibit`
@@ -156,6 +167,24 @@ inhibit:
 - It still correlates; the correlated event it opens carries `inhibited_by` (the source's correlated id) and is not reported.
 - When the source's correlated event closes, the inhibited ones still open are released and reported (`opened`).
 - An event that matches both source and target is not inhibited by that inhibition; a source event must be taken by a rule.
+
+## Silences and maintenance windows — `silences`
+
+```yaml
+silences:
+  - name: db-maintenance
+    match: { asset: db1 }
+    from: 2026-12-27T22:00:00Z
+    until: 2026-12-28T02:00:00Z
+    note: change 4711
+```
+
+- A silence holds from `from` until `until` (exclusive); a maintenance window is a silence on its assets.
+- An event that matches a silence holding at the event's time still correlates; the correlated event it opens is not reported (`silenced_by` names the silence).
+- When the silence ends and the correlated event is still open, it is reported then (`opened`); one that opened and closed inside the silence is never reported and stays in the result with `silenced_by`.
+- An event that joins a correlated event already reported is a member like any other: a silence does not take back what was said.
+- A silence needs a name (unique), a match and an `until` after its `from`; the first silence that matches is the one named.
+- The consumers keep their own windows where they have them (moni's maintenance windows suppress its problems); `silences` is the correlator's own, for every consumer of a rules file.
 
 ## Enrichment — `enrich`
 
@@ -186,7 +215,7 @@ changes: { match: { kind: change }, asset: asset, lookback: 1h }
 | `correlated` | correlated events (merged ones live in their root and are not counted) |
 | `ratio` | `events / correlated`, two decimals — the compression |
 | `reported` · `held` · `inhibited` | correlated events reported, held, inhibited |
-| `resolved` · `merged` · `missing` | closed by clearing events, merged into a root, missing follow-ups |
+| `resolved` · `merged` · `missing` · `matched` | closed by clearing events, merged into a root, missing follow-ups, sequences reported |
 | `clearing` | clearing and follow-up events received |
 | `per_rule` | per rule (`unmatched` included): `events` and `correlated` — the hits per rule |
 
@@ -217,11 +246,13 @@ A rule with `asset` folds by dependency.
 | `window` | its rule's window; it closes at `last_seen + window` (sliding) or `first_seen + window` (fixed), at most `first_seen + max_duration` |
 | `merged_into` | set on one merged into a root's correlated event |
 | `mode` · `max_duration` | its rule's window mode (absent = sliding) and maximum duration |
-| `closed_by` | why it closed: `window`, `max_duration`, `merged`, `resolved`, `fulfilled` (absent while open and on a pass-through) |
+| `closed_by` | why it closed: `window`, `max_duration`, `merged`, `resolved`, `fulfilled`, `not_followed` (absent while open and on a pass-through) |
 | `resolved` · `resolutions` | the subjects cleared, the clearing (or follow-up) events received |
 | `held` | not reported: below `min_count`, or its expectation not due |
 | `expect_until` · `missing` | when the follow-up is due; `true` once it is overdue (reported) |
+| `sequence` · `matched` | its rule reports the sequence (`report: match`); `true` once the follow-up came in time (reported) |
 | `inhibited_by` | the correlated event whose source inhibits it |
+| `silenced_by` | the silence or maintenance window its opening event fell into (not reported until it ends) |
 | `cause` · `changes` | the likeliest change, every change of the lookback ranked |
 
 Every field from `mode` on is absent when it is empty or default: a rule without the new fields gives the shape it always gave.
@@ -277,7 +308,7 @@ JSON:
 
 | update | when | a notifier |
 |---|---|---|
-| `opened` | a new correlated event; a held one reaching `min_count`; a missing follow-up; an inhibited one released | sends the one notification |
+| `opened` | a new correlated event; a held one reaching `min_count`; a missing follow-up; a matched sequence; an inhibited one released | sends the one notification |
 | `updated` | a member joined an open one, or a subject of it was cleared | updates what it sent (count, last seen, members) |
 | `closed` | its window or maximum duration passed, it was cleared, or merged into a root (`closed_by`, `merged_into`) | marks it closed |
 

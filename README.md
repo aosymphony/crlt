@@ -10,7 +10,7 @@
 
 | Crate | What it holds |
 |---|---|
-| `crlt-lib` | the correlator (`crlt_lib::correlate`): `RuleSet` and `Rule` (match with tests, a CEL `when` (`crlt_lib::expr`), key, sliding or fixed window, `max_duration`, asset, `resolve`, `min_count`, `expect`; the set's `inhibit`, `enrich`, `changes`), `Stats`, `Event` (`from_record` over `AsEvent`, which msgh implements for its records), `Topology`, `Correlated`; the pure form `correlate` / `correlate_with` / `membership`; the incremental `Correlator` (`push`, `tick`, its `Update`s opened · updated · closed) |
+| `crlt-lib` | the correlator (`crlt_lib::correlate`): `RuleSet` and `Rule` (match with tests, a CEL `when` (`crlt_lib::expr`), key, sliding or fixed window, `max_duration`, asset, `resolve`, `min_count`, `expect` (absence, or with `report: match` the sequence A followed by B); silences and maintenance windows (`silences`); the set's `inhibit`, `enrich`, `changes`), `Stats`, `Event` (`from_record` over `AsEvent`, which msgh implements for its records), `Topology`, `Correlated`; the pure form `correlate` / `correlate_with` / `membership`; the incremental `Correlator` (`push`, `tick`, its `Update`s opened · updated · closed) |
 | `aoex-crlt` | `aoex crlt check rules` (a rules file validated, its rules listed), `aoex crlt correlate` (an event file folded offline — a dry run of a rule change; text or JSON), and a family's rules file as managed records: `list rules`, `show rule`, `set rule`, `delete rule` (checked whole, tried on events, `--dry-run`) |
 
 > **substrate · inner** · kind library · surfaces: embedded (`crlt-lib`), CLI (`aoex crlt`)
