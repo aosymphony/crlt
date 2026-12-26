@@ -12,6 +12,7 @@ correlate-lifecycle     single       wf/correlate-lifecycle.yaml
 correlate-match         single       wf/correlate-match.yaml
 correlate-patterns      single       wf/correlate-patterns.yaml
 correlate-root-symptom  single       wf/correlate-root-symptom.yaml
+correlate-silences      single       wf/correlate-silences.yaml
 correlate-storm         single       wf/correlate-storm.yaml
 manage-rules            single       wf/manage-rules.yaml
 recorded-run-stand-in   single-fake  wf/recorded-run-stand-in.yaml

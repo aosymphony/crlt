@@ -13,9 +13,10 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 
 | suite | where | tests |
 |---|---|---|
-| CLI scenarios | `specs/test/cli/scenarios.tab` | 8 cases in 8 scenario files |
-| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 8 |
-| unit tests | `#[test]` in the crates' `src/` | 43 |
+| CLI scenarios | `specs/test/cli/scenarios.tab` | 10 cases in 10 scenario files |
+| CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 9 |
+| CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 1 |
+| unit tests | `#[test]` in the crates' `src/` | 49 |
 | integration tests | `#[test]` in the crates' `tests/` | 1 |
 
 ### Rust tests per crate
@@ -23,7 +24,7 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | crate | unit | integration | ignored |
 |---|---|---|---|
 | `aoex-crlt` | 16 | 1 | 0 |
-| `crlt-lib` | 27 | 0 | 0 |
+| `crlt-lib` | 33 | 0 | 0 |
 
 ## 2. The commands and their tests
 
@@ -40,6 +41,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `check rules` | cli | `correlate-lifecycle` | asserted | crlt correlate — a clearing event closes the correlated event before its window (resolve), max_duration cuts a 2-hour storm into 4, fixed windows count from the first member, the statistics say the compression per rule. |
 | `check rules` | cli | `correlate-match` | asserted | crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket |
 | `check rules` | cli | `correlate-patterns` | asserted | crlt correlate — min_count holds a correlated event until its threshold |
+| `check rules` | cli | `correlate-silences` | asserted | crlt correlate with silences — a database's alerts inside a maintenance window are correlated and not reported (silenced_by), reported once the window has ended while they are still open, never when they closed inside it |
 | `check rules` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
 | `check rules` | unit | `aoex-crlt` `check_rules_lists_the_rules` | test | check rules lists the rules |
 | `check rules` | unit | `aoex-crlt` `check_rules_refuses_a_bad_file` | test | check rules refuses a bad file |
@@ -49,6 +51,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `correlate` | cli | `correlate-match` | asserted | crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket |
 | `correlate` | cli | `correlate-patterns` | asserted | crlt correlate — min_count holds a correlated event until its threshold |
 | `correlate` | cli | `correlate-root-symptom` | asserted | crlt correlate --assets — a switch, a web server and a database behind it fold under the switch (root sw1, symptoms web1, db1) |
+| `correlate` | cli | `correlate-silences` | asserted | crlt correlate with silences — a database's alerts inside a maintenance window are correlated and not reported (silenced_by), reported once the window has ended while they are still open, never when they closed inside it |
 | `correlate` | cli | `correlate-storm` | asserted | crlt correlate — a storm of forty failures folded into one correlated event (count 40), an unmatched event passed through, the statistics 40:1 for the rule, --now closing the window, skipped objects said, a missing file… |
 | `correlate` | unit | `aoex-crlt` `correlate_folds_a_storm_into_one_event` | test | correlate folds a storm into one event |
 | `correlate` | unit | `aoex-crlt` `correlate_folds_symptoms_under_their_root` | test | correlate folds symptoms under their root |
@@ -56,7 +59,7 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `correlate` | unit | `aoex-crlt` `correlate_reports_the_statistics` | test | correlate reports the statistics |
 | `correlate` | unit | `crlt-lib` `same_key_within_the_window_folds` | test | same key within the window folds |
 | `correlate` | unit | `crlt-lib` `the_window_slides_and_closes` | test | the window slides and closes |
-| `correlate` | unit | 21 more in `crlt-lib` | test | |
+| `correlate` | unit | 24 more in `crlt-lib` | test | |
 | `delete policy` | — | — | — | excluded by the test plan |
 | `delete rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
 | `delete rule` | unit | `aoex-crlt` `delete_removes_one_and_refuses_an_unknown` | test | delete removes one and refuses an unknown |
