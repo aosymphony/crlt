@@ -162,5 +162,5 @@ Eine fehlende Regeldatei bedeutet die mitgelieferten Standardregeln der Familie.
 
 Die Ergebnisregeln liest clap (`command_spec::results::correlation`) für drei Leser:
 
-- das Results-Fenster (fgui) und `aoex <family> results list` korrelieren die Ereignismeldungen eines Laufs je Deklaration; der `step` einer Meldung ist das Feld `step` ihres Datensatzes, sonst der Schritt, der ihren Kind-Lauf gestartet hat, sonst ihr Kommando und Unterkommando;
+- das Results-Fenster (guip) und `aoex <family> results list` korrelieren die Ereignismeldungen eines Laufs je Deklaration; der `step` einer Meldung ist das Feld `step` ihres Datensatzes, sonst der Schritt, der ihren Kind-Lauf gestartet hat, sonst ihr Kommando und Unterkommando;
 - die Workflow-Engine schlüsselt die Meldung eines fehlgeschlagenen Laufs nach seinem korrelierten Ereignis (der Fehler als Ereignis: `msg_id` WFEN0008E, `family`, `step`, `card`, `run_id`) und hält den Korrelator über Läufe hinweg in `$AO_DATA/wfen/notify/correlation/<family>.json`.
