@@ -37,6 +37,7 @@ let out = correlate(&events, &rules); // Vec<Correlated>
 Rust-dependents:
 
 - msgh — re-exports the correlator and makes a message record an event;
+- netm (closed source), eamp and vvft — use it directly;
 - through msgh: moni, prbl, obsv, wfen and clap (the Results correlation).
 
 wf-dependencies: none — crlt is below the workflow plane.
