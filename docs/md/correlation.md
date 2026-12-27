@@ -101,7 +101,7 @@ match:
 | values | strings `'…'` or `"…"`, numbers, `true`, `false`, `null`, lists `[a, b]` |
 | attributes | `attrs.name`, `attrs["name-with-dashes"]`, or the bare name; a missing attribute is `null` |
 | attributes of the event itself | `event.at` (its time, a timestamp), `event.id` |
-| operators | `==` `!=` `<` `<=` `>` `>=` `in` `!` `&&` `||`, `+` `-`, parentheses |
+| operators | `==` `!=` `<` `<=` `>` `>=` `in` `!` `&&` `\|\|`, `+` `-`, parentheses |
 | functions | `has(attrs.x)`, `size(x)`, `int(x)`, `double(x)`, `string(x)`, `timestamp(x)` (an RFC 3339 time), `duration(x)` (`90s`, `10m`, `1h`, `1d` as seconds) |
 | methods | `x.startsWith(s)`, `x.endsWith(s)`, `x.contains(s)`, `x.matches('regex')` (a literal pattern), `x.size()`, `x.split(sep)` (a string as a list, the parts trimmed, empty parts left out) |
 | macros over a list | `l.exists(v, cond)`, `l.all(v, cond)`, `l.map(v, expr)`, `l.filter(v, cond)`; `v` names the element inside the macro |
