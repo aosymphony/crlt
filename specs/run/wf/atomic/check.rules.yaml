@@ -5,6 +5,7 @@
 name: check rules
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   Read and validate a correlation rules file
 runner: shell

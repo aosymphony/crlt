@@ -5,6 +5,7 @@
 name: show rule
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   Show one rule of a family's correlation rules file
 runner: shell

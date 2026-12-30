@@ -5,6 +5,7 @@
 name: correlate
 kind: atomic
 group: execute
+after_loss: repeatable
 description: |-
   Fold an event file into correlated events, offline
 runner: shell
