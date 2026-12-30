@@ -439,21 +439,32 @@ fn read_input(p: &Path) -> Result<String, String> {
 }
 
 /// Events from text: a JSON array, or one JSON object per line; objects
-/// that are no `{id, at, attrs}` event are counted as skipped.
+/// that are no `{id, at, attrs}` event are counted as skipped, and so are
+/// lines that are no JSON (a log cut off in the middle of its last line),
+/// unless no line is.
 fn read_events(text: &str) -> Result<(Vec<Event>, usize), String> {
     let t = text.trim_start();
+    let mut skipped = 0;
     let values: Vec<Value> = if t.starts_with('[') {
         serde_json::from_str(t).map_err(|e| format!("not a JSON array: {e}"))?
     } else {
-        t.lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty())
-            .enumerate()
-            .map(|(i, l)| serde_json::from_str(l).map_err(|e| format!("line {}: not JSON: {e}", i + 1)))
-            .collect::<Result<_, _>>()?
+        let mut read = Vec::new();
+        let mut wrong = None;
+        for (i, l) in t.lines().map(str::trim).enumerate().filter(|(_, l)| !l.is_empty()) {
+            match serde_json::from_str(l) {
+                Ok(v) => read.push(v),
+                Err(e) => {
+                    skipped += 1;
+                    wrong.get_or_insert_with(|| format!("line {}: not JSON: {e}", i + 1));
+                }
+            }
+        }
+        match wrong {
+            Some(w) if read.is_empty() => return Err(w),
+            _ => read,
+        }
     };
     let mut events = Vec::new();
-    let mut skipped = 0;
     for v in values {
         match serde_json::from_value::<Event>(v) {
             Ok(e) => events.push(e),

@@ -934,7 +934,10 @@ impl Correlated {
     }
 
     fn add(&mut self, e: &Event) {
-        self.members.push(e.id.clone());
+        // the same event brought again is one event
+        if !self.members.contains(&e.id) {
+            self.members.push(e.id.clone());
+        }
         self.count = self.members.len();
         self.first_seen = self.first_seen.min(e.at);
         self.last_seen = self.last_seen.max(e.at);
@@ -1065,6 +1068,13 @@ struct ChangeSeen {
     asset: String,
 }
 
+/// How many closed correlated events a kept state holds.
+pub const KEPT_CLOSED: usize = 1_000;
+
+fn last_closed<S: serde::Serializer>(all: &[Correlated], s: S) -> Result<S::Ok, S::Error> {
+    all[all.len().saturating_sub(KEPT_CLOSED)..].serialize(s)
+}
+
 /// The incremental form: feed events as they come; its state serialises
 /// (a standing process keeps it across restarts).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -1075,8 +1085,9 @@ pub struct Correlator {
     /// Open correlated events, in the order they opened.
     #[serde(default)]
     open: Vec<Correlated>,
-    /// Closed correlated events, in the order they closed.
-    #[serde(default)]
+    /// Closed correlated events, in the order they closed. The state keeps
+    /// the last [`KEPT_CLOSED`] of them: a standing process runs for years.
+    #[serde(default, serialize_with = "last_closed")]
     closed: Vec<Correlated>,
     /// The latest time seen (events or ticks) — windows close against it.
     #[serde(default)]
@@ -1241,21 +1252,32 @@ impl Correlator {
                 cause: None,
                 changes: vec![],
             };
-            out.push(Update::Opened(c.clone()));
+            // a silence holds for an event no rule takes too
+            let reported = c.reported();
+            if reported {
+                out.push(Update::Opened(c.clone()));
+            }
             c.state = CorrState::Closed;
             self.closed.push(c.clone());
-            out.push(Update::Closed(c));
+            if reported {
+                out.push(Update::Closed(c));
+            }
             return out;
         };
         let rule = self.rules.rules[ri].clone();
         let key = rule.key_of(&e);
         let inhibitor = self.inhibitor_of(&e);
+        // an event no silence holds wakes the silenced one it joins
+        let heard = self.silence_of(&e).is_none();
 
         // 1. the open correlated event of its key
         if let Some(c) = self.open.iter_mut().find(|c| c.rule == rule.name && c.key == key) {
             c.add(&e);
+            // cleared before and broken again: it must be cleared again
+            let subject = c.asset(&rule).map(String::from).unwrap_or_else(|| key_string(&key));
+            c.resolved.retain(|r| *r != subject);
             let id = c.id.clone();
-            Self::grown(c, &rule, &mut out);
+            Self::grown(c, &rule, heard, &mut out);
             self.note_source(&e, &id);
             return out;
         }
@@ -1275,9 +1297,10 @@ impl Correlator {
                     if !c.symptoms.contains(a) {
                         c.symptoms.push(a.clone());
                     }
+                    c.resolved.retain(|r| r != a);
                     c.root = c.asset(&rule).map(String::from);
                     let id = c.id.clone();
-                    Self::grown(c, &rule, &mut out);
+                    Self::grown(c, &rule, heard, &mut out);
                     self.note_source(&e, &id);
                     return out;
                 }
@@ -1362,15 +1385,17 @@ impl Correlator {
     }
 
     /// After a member joined: a held one that reached its threshold is
-    /// reported (opened), a reported one updated.
-    fn grown(c: &mut Correlated, rule: &Rule, out: &mut Vec<Update>) {
+    /// reported (opened), a silenced one that got a member no silence holds
+    /// (`heard`) too, a reported one updated.
+    fn grown(c: &mut Correlated, rule: &Rule, heard: bool, out: &mut Vec<Update>) {
+        let woken = heard && c.silenced_by.take().is_some();
         if c.held && c.expect_until.is_none() && rule.min_count.is_none_or(|m| c.count >= m) {
             c.held = false;
             if c.reported() {
                 out.push(Update::Opened(c.clone()));
             }
         } else if c.reported() {
-            out.push(Update::Updated(c.clone()));
+            out.push(if woken { Update::Opened(c.clone()) } else { Update::Updated(c.clone()) });
         }
     }
 
@@ -1479,9 +1504,10 @@ impl Correlator {
                 continue;
             }
             c.resolutions.push(e.id.clone());
-            // the sequence is complete — A followed by B in time: reported
-            // now; it stays open over its window (a further A joins it)
-            if follows && c.sequence {
+            // the sequence is complete — A (`min_count` times) followed by B
+            // in time: reported now; it stays open over its window (a
+            // further A joins it). Fewer A: B ends it below, nothing said
+            if follows && c.sequence && rule.min_count.is_none_or(|m| c.count >= m) {
                 c.matched = true;
                 c.held = false;
                 c.expect_until = None;
@@ -1565,6 +1591,18 @@ pub fn membership(correlated: &[Correlated]) -> BTreeMap<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_state_does_not_grow_for_ever() {
+        let mut c = Correlator::new(rules("rules:\n  - name: a\n    key: [x]\n    window: 1m\n"));
+        for i in 0..KEPT_CLOSED as i64 + 50 {
+            c.push(ev(&format!("e{i}"), i * 5, &[("x", &i.to_string())]));
+        }
+        assert!(c.closed().len() > KEPT_CLOSED, "this run still answers with all of them");
+        let last = c.closed().last().unwrap().id.clone();
+        let again: Correlator = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!((again.closed().len(), again.closed().last().unwrap().id.clone(), again.open().len()), (KEPT_CLOSED, last, c.open().len()));
+    }
 
     fn at(min: i64) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339("2026-11-04T10:00:00Z").unwrap().with_timezone(&Utc) + Duration::minutes(min)
@@ -1941,6 +1979,25 @@ mod tests {
         assert!(out[0].missing && out[0].state == CorrState::Closed);
     }
 
+    /// Five wrong passwords, then the right one: that is the pattern; twice wrong, then right, is a person.
+    #[test]
+    fn a_sequence_with_a_threshold_needs_that_many_before_the_follow_up() {
+        let y = "rules:\n  - name: guessed\n    match: {msg: login-failed}\n    key: [user]\n    window: 10m\n    min_count: 3\n    expect: {match: {msg: login-ok}, within: 5m, report: match}\n";
+        let fail = |id: &str, m: i64, user: &str| ev(id, m, &[("msg", "login-failed"), ("user", user)]);
+        let ok = |id: &str, m: i64, user: &str| ev(id, m, &[("msg", "login-ok"), ("user", user)]);
+        let mut c = Correlator::new(rules(y));
+        for e in [fail("a1", 0, "ann"), fail("a2", 1, "ann"), fail("b1", 1, "bob"), fail("b2", 1, "bob"), fail("b3", 2, "bob")] {
+            assert!(c.push(e).is_empty());
+        }
+        assert!(c.push(ok("a-ok", 3, "ann")).is_empty(), "two are too few");
+        assert!(matches!(&c.push(ok("b-ok", 3, "bob"))[..], [Update::Opened(x)] if x.matched && x.count == 3), "three, then the right one");
+        let ann = c.all().into_iter().find(|x| x.key["user"] == "ann").unwrap();
+        assert!(ann.held && !ann.matched && ann.closed_by == Some(CloseReason::Fulfilled), "{ann:?}");
+        // the account begins anew
+        assert!(c.push(fail("a3", 4, "ann")).is_empty());
+        assert!(c.push(ok("a-ok2", 4, "ann")).is_empty());
+    }
+
     #[test]
     fn a_sequence_is_reported_when_the_follow_up_comes_in_time() {
         let y = "rules:\n  - name: brute\n    match: {msg: login-failed}\n    key: [user]\n    window: 10m\n    expect: {match: {msg: login-ok}, within: 5m, report: match}\n";
@@ -2010,6 +2067,46 @@ mod tests {
         assert!(matches!(&Correlator::new(rs.clone()).push(ev("d9", 20, &[("asset", "db1")]))[..], [Update::Opened(x)] if x.silenced_by.is_none()));
         let e = [ev("d1", 5, &[("asset", "db1")]), ev("d2", 6, &[("asset", "db1")]), ev("w1", 7, &[("asset", "web1")]), ev("d3", 21, &[("asset", "db1")])];
         assert_eq!(correlate_with(&e, &rs, &Topology::default(), Some(at(21))), c.all());
+    }
+
+    #[test]
+    fn a_silence_hides_what_it_names_and_nothing_else() {
+        let y = "rules:\n  - name: asset\n    key: [asset]\n    window: 30m\n    match: {asset: db1}\nsilences:\n  - name: small-ones\n    match: {severity: warning}\n    from: 2026-11-04T10:00:00Z\n    until: 2026-11-04T12:00:00Z\n";
+        let mut c = Correlator::new(rules(y));
+        assert!(c.push(ev("w", 1, &[("asset", "db1"), ("severity", "warning")])).is_empty());
+        // the critical one joins it and is heard
+        let u = c.push(ev("x", 2, &[("asset", "db1"), ("severity", "critical")]));
+        assert!(matches!(&u[..], [Update::Opened(x)] if x.count == 2 && x.silenced_by.is_none()), "{u:?}");
+        assert!(matches!(&c.push(ev("w2", 3, &[("asset", "db1"), ("severity", "warning")]))[..], [Update::Updated(_)]));
+        // an event no rule takes is silenced as well
+        assert!(c.push(ev("o", 4, &[("asset", "web1"), ("severity", "warning")])).is_empty());
+        assert_eq!(c.push(ev("p", 5, &[("asset", "web1"), ("severity", "critical")])).len(), 2);
+    }
+
+    #[test]
+    fn what_was_cleared_and_breaks_again_is_not_over() {
+        let y = "rules:\n  - name: asset\n    key: [site]\n    asset: asset\n    window: 60m\n    match: {state: down}\n    resolve: {state: up}\n";
+        let y = &y.replace("key: [site]", "key: [asset]");
+        let topo = Topology::new([("web1".to_string(), vec!["sw1".to_string()])]);
+        let mut c = Correlator::new(rules(y)).with_topology(topo);
+        let e = |id: &str, min, asset: &str, state: &str| ev(id, min, &[("asset", asset), ("state", state)]);
+        c.push(e("1", 0, "sw1", "down"));
+        c.push(e("2", 1, "web1", "down"));
+        c.push(e("3", 2, "web1", "up"));
+        c.push(e("4", 3, "web1", "down"));
+        c.push(e("5", 4, "sw1", "up"));
+        assert_eq!(c.open().len(), 1, "web1 is down");
+        c.push(e("6", 5, "web1", "up"));
+        assert!(c.open().is_empty() && c.closed()[0].closed_by == Some(CloseReason::Resolved));
+    }
+
+    #[test]
+    fn one_event_brought_three_times_is_one_event() {
+        let mut c = Correlator::new(rules("rules:\n  - name: burst\n    key: [asset]\n    window: 30m\n    min_count: 3\n"));
+        for min in 0..3 {
+            assert!(c.push(ev("same", min, &[("asset", "db1")])).is_empty());
+        }
+        assert_eq!((c.open()[0].count, c.open()[0].last_seen), (1, at(2)));
     }
 
     #[test]
