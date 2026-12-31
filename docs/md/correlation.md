@@ -148,7 +148,7 @@ match:
 - `expect: {match, within, report: match}` is the sequence pattern: A (the rule's event) followed by B (`expect.match`, same key) within `within`.
 - The follow-up in time: the correlated event is reported (`opened`) with `matched: true` and the follow-up's id in `resolutions`; it stays open over its `window`, and a further event of the rule joins it (`updated`).
 - The follow-up not in time: it closes silently (`closed_by: not_followed`, still `held`); a follow-up after that is an event like any other.
-- A sequence rule with `min_count` is reported by the follow-up alone: the count does not hold it back.
+- A sequence rule with `min_count: N` needs N events of the rule before the follow-up (five failed logins, then one that succeeds); with fewer the follow-up closes it silently (`closed_by: fulfilled`, still `held`).
 - `expect` and `resolve` exclude each other in one rule (the follow-up is the clearing event).
 
 ## Inhibition — `inhibit`

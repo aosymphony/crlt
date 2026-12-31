@@ -149,7 +149,7 @@ match:
 - `expect: {match, within, report: match}` ist das Sequenzmuster: A (das Ereignis der Regel), gefolgt von B (`expect.match`, derselbe Schlüssel) innerhalb von `within`.
 - Das Folgeereignis kommt rechtzeitig: Das korrelierte Ereignis wird mit `matched: true` und der ID des Folgeereignisses in `resolutions` gemeldet (`opened`); es bleibt über sein `window` offen, und ein weiteres Ereignis der Regel tritt ihm bei (`updated`).
 - Das Folgeereignis kommt nicht rechtzeitig: Es schließt still (`closed_by: not_followed`, weiterhin `held`); ein Folgeereignis danach ist ein Ereignis wie jedes andere.
-- Eine Sequenzregel mit `min_count` wird allein durch das Folgeereignis gemeldet: Die Anzahl hält sie nicht zurück.
+- Eine Sequenzregel mit `min_count: N` braucht N Ereignisse der Regel vor dem Folgeereignis (fünf misslungene Anmeldungen, dann eine gelungene); bei weniger schließt das Folgeereignis sie still (`closed_by: fulfilled`, weiterhin `held`).
 - `expect` und `resolve` schließen einander in einer Regel aus (das Folgeereignis ist das entwarnende Ereignis).
 
 ## Inhibition — `inhibit`
