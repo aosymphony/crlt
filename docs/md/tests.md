@@ -16,15 +16,15 @@ The gate `check-command-tests` reads the same model; the rules are in [`command-
 | CLI scenarios | `specs/test/cli/scenarios.tab` | 10 cases in 10 scenario files |
 | CLI scenarios, tier single | `specs/test/cli/scenarios.tab` | 9 |
 | CLI scenarios, tier single-fake | `specs/test/cli/scenarios.tab` | 1 |
-| unit tests | `#[test]` in the crates' `src/` | 49 |
-| integration tests | `#[test]` in the crates' `tests/` | 1 |
+| unit tests | `#[test]` in the crates' `src/` | 54 |
+| integration tests | `#[test]` in the crates' `tests/` | 2 |
 
 ### Rust tests per crate
 
 | crate | unit | integration | ignored |
 |---|---|---|---|
-| `aoex-crlt` | 16 | 1 | 0 |
-| `crlt-lib` | 33 | 0 | 0 |
+| `aoex-crlt` | 16 | 2 | 0 |
+| `crlt-lib` | 38 | 0 | 0 |
 
 ## 2. The commands and their tests
 
@@ -57,9 +57,9 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `correlate` | unit | `aoex-crlt` `correlate_folds_symptoms_under_their_root` | test | correlate folds symptoms under their root |
 | `correlate` | unit | `aoex-crlt` `correlate_now_closes_passed_windows` | test | correlate now closes passed windows |
 | `correlate` | unit | `aoex-crlt` `correlate_reports_the_statistics` | test | correlate reports the statistics |
+| `correlate` | unit | `crlt-lib` `a_kept_state_does_not_grow_for_ever` | test | a kept state does not grow for ever |
 | `correlate` | unit | `crlt-lib` `same_key_within_the_window_folds` | test | same key within the window folds |
-| `correlate` | unit | `crlt-lib` `the_window_slides_and_closes` | test | the window slides and closes |
-| `correlate` | unit | 24 more in `crlt-lib` | test | |
+| `correlate` | unit | 29 more in `crlt-lib` | test | |
 | `delete policy` | — | — | — | excluded by the test plan |
 | `delete rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
 | `delete rule` | unit | `aoex-crlt` `delete_removes_one_and_refuses_an_unknown` | test | delete removes one and refuses an unknown |
