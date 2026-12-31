@@ -166,10 +166,7 @@ pub fn write(path: &Path, set: &RuleSet) -> Result<(), Fail> {
     if let Some(d) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(d).map_err(|e| fail(e.to_string()))?;
     }
-    let tmp = path.with_extension(format!("yaml.tmp-{}", std::process::id()));
-    std::fs::write(&tmp, yaml).map_err(|e| fail(e.to_string()))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
+    fndn_prim::durable::atomic_write(path, yaml.as_ref(), 0o666).map_err(|e| {
         fail(e.to_string())
     })
 }
@@ -216,6 +213,16 @@ pub fn change_report(path: &Path, name: &str, c: &Change, before: usize, trial: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_kept_is_on_the_disk_before_it_has_its_name() {
+        let d = std::env::temp_dir().join(format!("ao-crlt-rules-durable-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let before = fndn_prim::durable::written_here();
+        assert!(write(&d.join("rules.yaml"), &RuleSet::default()).is_ok());
+        assert!(fndn_prim::durable::written_here() > before, "not written through fndn_prim::durable");
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     const SET: &str = "rules:\n  - name: a\n    key: [x]\n    window: 5m\n  - name: b\n    key: [y]\n    window: 5m\ninhibit:\n  - {source: {s: \"1\"}, target: {t: \"1\"}}\n";
 
