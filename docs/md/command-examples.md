@@ -92,7 +92,7 @@ aoex crlt correlate --rules /srv/demo/seq.yaml --input /srv/demo/seq.jsonl
 
 Result: The text `matched sequence`. Tested in [`correlate-patterns`](../../specs/test/cli/wf/correlate-patterns.yaml).
 
-**The asset-register export whose `depends_on` edges are the topology and whose fields and**
+**With the asset-register export whose `depends_on` edges are the topology and whose fields**
 
 ```sh
 aoex crlt correlate \
@@ -137,7 +137,7 @@ Shows: `--output json`. Tested in [`check-rules`](../../specs/test/cli/wf/check-
 aoex crlt check rules --rules /srv/demo/bad.yaml
 ```
 
-Shows: a call the command does not accept. Result: The text `until must be after from`. Tested in [`correlate-silences`](../../specs/test/cli/wf/correlate-silences.yaml).
+Shows: a call that fails. Result: The text `until must be after from`. Tested in [`correlate-silences`](../../specs/test/cli/wf/correlate-silences.yaml).
 
 ## Make & delete
 

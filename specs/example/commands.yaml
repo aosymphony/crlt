@@ -18,7 +18,7 @@ commands:
     scenario: check-rules
   - title: 'Refused: until must be after from'
     call: 'aoex crlt check rules --rules /srv/demo/bad.yaml'
-    shows: 'a call the command does not accept'
+    shows: 'a call that fails'
     result: 'The text `until must be after from`'
     proof: run
     scenario: correlate-silences
@@ -30,7 +30,7 @@ commands:
     result: 'The text `matched sequence`'
     proof: run
     scenario: correlate-patterns
-  - title: 'The asset-register export whose `depends_on` edges are the topology and whose fields and'
+  - title: 'With the asset-register export whose `depends_on` edges are the topology and whose fields'
     call: 'aoex crlt correlate --rules /srv/demo/context.yaml --input /srv/demo/fails.jsonl --assets /srv/demo/assets.json'
     shows: '`--assets`'
     result: 'The text `cause deploy-db1`'
