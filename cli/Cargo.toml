@@ -24,7 +24,7 @@ command-spec = { git = "https://github.com/aosymphony/clap.git", tag = "v1.1.94"
 clap = { version = "4", features = ["derive", "env", "string"] }
 clap_mangen = "0.2"
 serde_json = "1"
-serde_yaml = "0.9"
+serde_yaml = { package = "fndn-yaml", git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.94" }
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 [dev-dependencies]
