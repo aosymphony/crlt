@@ -36,23 +36,23 @@ A scenario with cases names them; `exit` in the check column means only the exit
 
 | command | kind | test | check | what it proves |
 |---|---|---|---|---|
-| `check rules` | cli | `check-rules` | asserted | crlt check rules — a valid rules file listed (text and JSON) |
+| `check rules` | cli | `check-rules` | asserted | crlt check rules — a valid rules file listed (text and JSON) ([example](command-examples.md#crlt-check-rules)) |
 | `check rules` | cli | `correlate-context` | asserted | crlt correlate — a switch-down alert inhibits the port alerts of its device (inhibited_by) |
 | `check rules` | cli | `correlate-lifecycle` | asserted | crlt correlate — a clearing event closes the correlated event before its window (resolve), max_duration cuts a 2-hour storm into 4, fixed windows count from the first member, the statistics say the compression per rule. |
-| `check rules` | cli | `correlate-match` | asserted | crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket |
+| `check rules` | cli | `correlate-match` | asserted | crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket ([example](command-examples.md#crlt-check-rules)) |
 | `check rules` | cli | `correlate-patterns` | asserted | crlt correlate — min_count holds a correlated event until its threshold |
-| `check rules` | cli | `correlate-silences` | asserted | crlt correlate with silences — a database's alerts inside a maintenance window are correlated and not reported (silenced_by), reported once the window has ended while they are still open, never when they closed inside it |
+| `check rules` | cli | `correlate-silences` | asserted | crlt correlate with silences — a database's alerts inside a maintenance window are correlated and not reported (silenced_by), reported once the window has ended while they are still open, never when they closed inside it ([example](command-examples.md#crlt-check-rules)) |
 | `check rules` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
 | `check rules` | unit | `aoex-crlt` `check_rules_lists_the_rules` | test | check rules lists the rules |
 | `check rules` | unit | `aoex-crlt` `check_rules_refuses_a_bad_file` | test | check rules refuses a bad file |
 | `check rules` | unit | `aoex-crlt` `check_rules_lists_the_new_fields` | test | check rules lists the new fields |
-| `correlate` | cli | `correlate-context` | asserted | crlt correlate — a switch-down alert inhibits the port alerts of its device (inhibited_by) |
+| `correlate` | cli | `correlate-context` | asserted | crlt correlate — a switch-down alert inhibits the port alerts of its device (inhibited_by) ([example](command-examples.md#crlt-correlate)) |
 | `correlate` | cli | `correlate-lifecycle` | asserted | crlt correlate — a clearing event closes the correlated event before its window (resolve), max_duration cuts a 2-hour storm into 4, fixed windows count from the first member, the statistics say the compression per rule. |
 | `correlate` | cli | `correlate-match` | asserted | crlt correlate — match tests (re, not, gt/le, exists) and a CEL when: expression take only the production web hosts above 500 ms without a ticket |
-| `correlate` | cli | `correlate-patterns` | asserted | crlt correlate — min_count holds a correlated event until its threshold |
+| `correlate` | cli | `correlate-patterns` | asserted | crlt correlate — min_count holds a correlated event until its threshold ([example](command-examples.md#crlt-correlate)) |
 | `correlate` | cli | `correlate-root-symptom` | asserted | crlt correlate --assets — a switch, a web server and a database behind it fold under the switch (root sw1, symptoms web1, db1) |
 | `correlate` | cli | `correlate-silences` | asserted | crlt correlate with silences — a database's alerts inside a maintenance window are correlated and not reported (silenced_by), reported once the window has ended while they are still open, never when they closed inside it |
-| `correlate` | cli | `correlate-storm` | asserted | crlt correlate — a storm of forty failures folded into one correlated event (count 40), an unmatched event passed through, the statistics 40:1 for the rule, --now closing the window, skipped objects said, a missing file… |
+| `correlate` | cli | `correlate-storm` | asserted | crlt correlate — a storm of forty failures folded into one correlated event (count 40), an unmatched event passed through, the statistics 40:1 for the rule, --now closing the window, skipped objects said, a missing file… ([example](command-examples.md#crlt-correlate)) |
 | `correlate` | unit | `aoex-crlt` `correlate_folds_a_storm_into_one_event` | test | correlate folds a storm into one event |
 | `correlate` | unit | `aoex-crlt` `correlate_folds_symptoms_under_their_root` | test | correlate folds symptoms under their root |
 | `correlate` | unit | `aoex-crlt` `correlate_now_closes_passed_windows` | test | correlate now closes passed windows |
@@ -61,18 +61,18 @@ A scenario with cases names them; `exit` in the check column means only the exit
 | `correlate` | unit | `crlt-lib` `same_key_within_the_window_folds` | test | same key within the window folds |
 | `correlate` | unit | 29 more in `crlt-lib` | test | |
 | `delete policy` | — | — | — | excluded by the test plan |
-| `delete rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `delete rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… ([example](command-examples.md#crlt-delete-rule)) |
 | `delete rule` | unit | `aoex-crlt` `delete_removes_one_and_refuses_an_unknown` | test | delete removes one and refuses an unknown |
 | `get policy` | — | — | — | excluded by the test plan |
-| `list rules` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `list rules` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… ([example](command-examples.md#crlt-list-rules)) |
 | `list rules` | unit | `aoex-crlt` `check_rules_lists_the_rules` | test | check rules lists the rules |
 | `list rules` | unit | `aoex-crlt` `check_rules_lists_the_new_fields` | test | check rules lists the new fields |
 | `set policy` | — | — | — | excluded by the test plan |
-| `set rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `set rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… ([example](command-examples.md#crlt-set-rule)) |
 | `set rule` | unit | `aoex-crlt` `set_adds_replaces_and_moves_a_rule` | test | set adds replaces and moves a rule |
 | `set rule` | unit | `aoex-crlt` `set_refuses_what_does_not_hold` | test | set refuses what does not hold |
 | `set rule` | unit | `aoex-crlt` `write_is_atomic_and_reads_back_the_same` | test | write is atomic and reads back the same |
-| `show rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… |
+| `show rule` | cli | `manage-rules` | asserted | crlt list rules, show rule, set rule, delete rule — a family's rules file created rule by rule, a dry run trying the change on a storm of events (6 correlated → 1) without writing, a rule put before another, an unkeyed… ([example](command-examples.md#crlt-show-rule)) |
 | `show rule` | unit | `aoex-crlt` `show_and_the_trial_report` | test | show and the trial report |
 
 ## 3. Not tested yet
