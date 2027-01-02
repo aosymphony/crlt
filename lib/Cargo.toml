@@ -14,7 +14,7 @@ path = "src/lib.rs"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-serde_yaml = { package = "fndn-yaml", git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.94" }
+serde_yaml = { package = "fndn-yaml", git = "https://github.com/aosymphony/fndn.git", tag = "v1.1.95" }
 chrono = { version = "0.4", features = ["serde"] }
 thiserror = "2"
 # match `re:` tests and CEL `matches()` (MIT/Apache-2.0)
